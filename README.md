@@ -17,4 +17,4 @@ Open `index.html` through any static web server, or turn on **GitHub Pages** for
 3. **3D body** — Anny parametric body (NAVER Labs, Apache-2.0) fitted to silhouettes from a turnaround video, constrained to height and weight (`fit_body.py`, `export_body.py`)
 4. **3D garments** — front/back sewing patterns at real size from the photos, sewn and draped with Blender cloth via the `bpy` module (`build_patterns.py`, `drape.py`)
 
-Status: jeans and purple tee are first versions; black tee, hoodie and jacket are in progress.
+Status: all five pieces are in 3D. Jeans and both tees are first versions; hoodie and jacket are drafts still being refined.
