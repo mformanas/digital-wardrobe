@@ -1,0 +1,71 @@
+{
+ "updated": "2026-12-25",
+ "body": "assets/models/body.glb",
+ "items": [
+  {
+   "id": "tee-purple",
+   "name": "Uniqlo U crew-neck tee",
+   "type": "T-shirt (short sleeve)",
+   "color": "Dusty plum / mauve",
+   "brand": "Uniqlo U (neck label)",
+   "details": "Boxy fit, dropped shoulders, ribbed crew neck",
+   "material": "Heavyweight cotton jersey",
+   "swatch": "#725560",
+   "slot": "top",
+   "status3d": "draft",
+   "model": "assets/models/tee-purple.glb"
+  },
+  {
+   "id": "tee-black",
+   "name": "Black crew-neck tee",
+   "type": "T-shirt (short sleeve)",
+   "color": "Black / washed charcoal",
+   "brand": "Label not readable in photo",
+   "details": "Boxy fit, dropped shoulders, side hem vents",
+   "material": "Heavyweight cotton jersey",
+   "swatch": "#393434",
+   "slot": "top",
+   "status3d": "soon",
+   "model": null
+  },
+  {
+   "id": "hoodie",
+   "name": "Yosemite National Park hoodie",
+   "type": "Hoodie (pullover)",
+   "color": "Mustard / ochre",
+   "brand": "Not visible",
+   "details": "Navy arched \"YOSEMITE NATIONAL PARK\" print, navy hood lining, navy drawcords, kangaroo pocket, ribbed cuffs and hem",
+   "material": "Cotton-blend fleece (brushed)",
+   "swatch": "#956839",
+   "slot": "top",
+   "status3d": "soon",
+   "model": null
+  },
+  {
+   "id": "jacket",
+   "name": "Brown zip-up collared jacket",
+   "type": "Jacket (Harrington / blouson)",
+   "color": "Tobacco brown",
+   "brand": "BR monogram label (likely Banana Republic), size M",
+   "details": "Point collar, full front zip, welt pockets, elasticated cuffs and hem, back yoke seam",
+   "material": "Textured knit / twill cotton blend",
+   "swatch": "#6d3d1d",
+   "slot": "top",
+   "status3d": "soon",
+   "model": null
+  },
+  {
+   "id": "jeans",
+   "name": "Levi's Extra Baggy carpenter jeans",
+   "type": "Jeans (carpenter)",
+   "color": "Mid-blue with white pinstripe",
+   "brand": "Levi's (back patch, 'Extra Baggy', size looks like 33 x 30)",
+   "details": "Hammer loop, utility pocket on right leg, wide straight leg",
+   "material": "Cotton denim (hickory-style stripe)",
+   "swatch": "#405164",
+   "slot": "bottom",
+   "status3d": "ready",
+   "model": "assets/models/jeans.glb"
+  }
+ ]
+}
