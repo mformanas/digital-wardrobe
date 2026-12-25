@@ -84,6 +84,8 @@ for gid in IDS:
         b1=cv2.GaussianBlur(L,(0,0),1.2); b2=cv2.GaussianBlur(L,(0,0),6)
         band=b1-b2; L2=L
         lab_[...,0]=L2; rgbf=cv2.cvtColor(np.clip(lab_,0,255).astype(np.uint8),cv2.COLOR_LAB2RGB).astype(np.float32)
+        # flat albedo (no added lighting) for the 3D textures
+        alb=np.dstack([rgbf,alpha*255]).astype(np.uint8)
         # 4. pressed-garment light: soft top-left gradient + slight roll at the edges
         dist=cv2.distanceTransform(target.astype(np.uint8),cv2.DIST_L2,5)
         roll=1-0.06*np.exp(-dist/14.0)
@@ -98,6 +100,8 @@ for gid in IDS:
         crop=pad[y0+S:y0+S+S,x0+S:x0+S+S]
         I=Image.fromarray(crop,'RGBA').resize((2048,2048),Image.LANCZOS)
         I.save(f'{OUT}/{gid}_{side}.png')
+        pa=np.zeros((N+2*S,N+2*S,4),np.uint8); pa[S:S+N,S:S+N]=alb
+        Image.fromarray(pa[y0+S:y0+S+S,x0+S:x0+S+S],'RGBA').resize((2048,2048),Image.LANCZOS).save(f'{OUT}/{gid}_{side}_albedo.png')
         # white with soft shadow
         a=np.asarray(I)[...,3].astype(np.float32)/255
         sh=cv2.GaussianBlur(np.roll(np.roll(a,14,0),8,1),(0,0),18)*0.22
