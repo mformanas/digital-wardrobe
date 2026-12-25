@@ -1,7 +1,7 @@
 """Digital ironing: remove crease / wrinkle shading from a flat-lay cutout, keep weave, stitching, colour and prints."""
 import numpy as np, cv2, sys, glob, os
 from PIL import Image
-def iron(rgba, keep_mid=0.10, hue_thr=70, max_blob=0.015):
+def iron(rgba, keep_mid=0.10, hue_thr=70, max_blob=0.015, protect=True, seam=0.0):
     rgb=rgba[...,:3].astype(np.uint8); a=rgba[...,3].astype(np.float32)/255
     m=a>0.5; mi=cv2.erode(m.astype(np.uint8),np.ones((9,9),np.uint8))>0
     lab=cv2.cvtColor(rgb,cv2.COLOR_RGB2LAB).astype(np.float32)
@@ -17,6 +17,7 @@ def iron(rgba, keep_mid=0.10, hue_thr=70, max_blob=0.015):
     else:      # near-neutral fabric (black tee): only clearly coloured areas
         pm=(chroma>14)
     pm=pm&mi
+    if not protect: pm=np.zeros_like(pm)
     pm=cv2.morphologyEx(pm.astype(np.uint8),cv2.MORPH_OPEN,np.ones((7,7),np.uint8))
     n_,lab_,st_,_=cv2.connectedComponentsWithStats(pm)
     big=[i for i in range(1,n_) if st_[i,4]>max_blob*mi.sum() or st_[i,4]<0.0008*mi.sum()]
@@ -26,9 +27,14 @@ def iron(rgba, keep_mid=0.10, hue_thr=70, max_blob=0.015):
     # masked blurs (ignore background and prints)
     w=(m&(pm<0.5)).astype(np.float32)
     def mblur(x,s): return cv2.GaussianBlur(x*w,(0,0),s)/np.maximum(cv2.GaussianBlur(w,(0,0),s),1e-4)
-    Lfine=L-cv2.GaussianBlur(L,(0,0),2.5)                 # weave, stitching, fibre texture
-    Lmid=cv2.GaussianBlur(L,(0,0),2.5)-mblur(L,25)        # creases and folds
-    Lout=Lm+Lfine+keep_mid*Lmid
+    if seam>0:
+        g2=cv2.GaussianBlur(L,(0,0),2.0); g6=cv2.GaussianBlur(L,(0,0),6.0)
+        Lfine=L-g2; Lseam=g2-g6; Lmid=g6-mblur(L,40)
+        Lout=Lm+Lfine+seam*Lseam+keep_mid*Lmid
+    else:
+        Lfine=L-cv2.GaussianBlur(L,(0,0),2.5)                 # weave, stitching, fibre texture
+        Lmid=cv2.GaussianBlur(L,(0,0),2.5)-mblur(L,25)        # creases and folds
+        Lout=Lm+Lfine+keep_mid*Lmid
     Aout=0.4*A+0.6*mblur(A,20); Bout=0.4*B+0.6*mblur(B,20)
     t=1-pm   # flatten fabric, leave prints/trims as photographed
     L2=t*Lout+(1-t)*L; A2=t*Aout+(1-t)*A; B2=t*Bout+(1-t)*B
