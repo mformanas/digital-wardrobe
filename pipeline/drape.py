@@ -136,7 +136,7 @@ else:
     yct=min(V2[i,1] for i in range(nb) if tags[i]=='neck')
     pin=[i for i in range(nb) if tags[i] in ('','neck') and V2[i,1]<yct+7 and abs(V2[i,0])<cfg['width_cm']/2+2]
     pin=pin+[i+n for i in pin]
-    vg.add(pin,1.0,'REPLACE')
+    if os.environ.get("PINTOP"): vg.add(pin,1.0,"REPLACE")
 bm=bmesh.new(); bm.from_mesh(m2); bm.verts.ensure_lookup_table()
 targetmap={}
 for a_,b_ in sew:
@@ -152,7 +152,7 @@ bpy.data.objects.remove(ob)
 if kind=='pants':
   pass
 for f in [sc.frame_start]: pass
-SKIPB=(kind!='pants')
+SKIPB=False
 cl=None if SKIPB else res.modifiers.new('cloth','CLOTH'); s2=cl.settings if cl else None
 if not SKIPB:
     for k_ in ['quality','mass','air_damping','tension_stiffness','compression_stiffness','shear_stiffness','bending_stiffness','tension_damping','compression_damping','shear_damping']:
