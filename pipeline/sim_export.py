@@ -7,8 +7,28 @@ from collections import defaultdict
 W = '/home/user/work'; REPO = '/home/claude/digital-wardrobe'
 g, bindnpz = sys.argv[1], sys.argv[2]
 D = np.load(bindnpz); Wt = np.load(bindnpz.replace('.npz', '_w.npz'))
-X = Wt['V'].astype(np.float64); F = D['F'].astype(np.int64); n = len(X)
-sidx, sw = Wt['idx'], Wt['w']
+Xf = Wt['V'].astype(np.float64); Ff = D['F'].astype(np.int64)
+Vr_f = np.load(os.environ.get('RESTNPZ', bindnpz.replace('_bind', '_relaxed')))['V'].astype(np.float64)
+# a coarser simulation mesh made from the same sewing pattern; its points take their places from the fine drape
+from scipy.interpolate import LinearNDInterpolator, NearestNDInterpolator
+src = open(f'{W}/scripts/hang_newton.py').read().split("wp.init()")[0].replace("import warp as wp, newton", "").replace("from newton import Mesh", "").replace("from newton.solvers import style3d", "")
+os.environ.setdefault('FRONT_D', '9.5'); os.environ.setdefault('BACK_D', '1.8')
+def pattern(area):
+    os.environ['AREA'] = str(area); ns = {'__name__': 'x'}; sys.argv = ['x', g]; exec(src, ns)
+    pc = np.zeros((ns['nxt'], 3)); pc[:ns['N'], :2] = ns['X']; bk = ns['bmap'][~ns['issew']]; pc[bk, :2] = ns['Xb'][~ns['issew']]; pc[bk, 2] = 1
+    return pc, ns['F']
+pf_, Ffine = pattern(1.0); assert len(pf_) == len(Xf) and (Ffine == Ff).all()
+pc_, F = pattern(float(os.environ.get('SIM_AREA', '5')))
+X = np.zeros((len(pc_), 3)); Vr = np.zeros_like(X); idx_near = np.zeros(len(pc_), int)
+for side in (0, 1):
+    fm = (pf_[:, 2] == side) | ((pf_[:, 2] == 0) & (side == 1) & np.isin(np.arange(len(pf_)), Ff[(pf_[Ff][:, :, 2] == 1).any(1)].ravel()))
+    cm = pc_[:, 2] == side if side == 1 else pc_[:, 2] == 0
+    for dst, srcV in ((X, Xf), (Vr, Vr_f)):
+        li = LinearNDInterpolator(pf_[fm, :2], srcV[fm]); out = li(pc_[cm, :2]); bad = np.isnan(out[:, 0])
+        out[bad] = NearestNDInterpolator(pf_[fm, :2], srcV[fm])(pc_[cm, :2][bad]); dst[cm] = out
+_, idx_near = cKDTree(Xf).query(X)
+sidx, sw = Wt['idx'][idx_near], Wt['w'][idx_near]; n = len(X)
+print('coarse sim points', n, 'from', len(Xf))
 # body v1 -> v2 index map, fit data (same as garment_web, without surface smoothing of the drape's own points)
 V1 = tm.load(f'{REPO}/assets/models/body.glb', force='mesh', process=False).vertices; tree = cKDTree(V1)
 av = np.load(f'{W}/body/v2_vertmap.npy')[:, 0]; first = np.full(len(V1), -1)
@@ -65,7 +85,6 @@ for r in range(len(R)):
         if best is None or score < best[0]: best = (score, fi, v, w, h)
     _, etri[r], ebar[r, 0], ebar[r, 1], eoff[r] = best
 q255 = lambda w: (lambda x: (x.__setitem__((np.arange(len(x)), x.argmax(1)), x[np.arange(len(x)), x.argmax(1)] + 255 - x.sum(1)) or x))(np.round(w * 255).astype(np.int32)).astype(np.uint8)
-Vr = np.load(os.environ.get('RESTNPZ', bindnpz.replace('_bind', '_relaxed')))['V']
 restE = np.linalg.norm(Vr[edges[:, 0]] - Vr[edges[:, 1]], axis=1).astype(np.float32)
 restB = np.linalg.norm(Vr[bend[:, 0]] - Vr[bend[:, 1]], axis=1).astype(np.float32)
 arrays = [('pos', X.astype(np.float32)), ('restE', restE), ('restB', restB), ('faces', F.astype(np.uint16)), ('skinIndex', sidx.astype(np.uint8)), ('skinWeight', q255(sw)),

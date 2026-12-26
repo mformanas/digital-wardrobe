@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226x';
+const V = '20261226y';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -226,7 +226,7 @@ async function attachSim(root, it, v1root) {
     mesh.parent.add(m2); mesh.parent.remove(mesh); rmesh.push([m2, off, counts[mi]]); off += counts[mi];
   });
   const F = A.faces, E = A.edges, Bp = A.bend, nE = A.restE.length, nB = A.restB.length;
-  const R = 0.006, SUB = 5, BEND = 0.12, G = 9.81, PULL = 0.12, SWING = 0.5;
+  const R = 0.006, SUB = 4, BEND = 0.12, G = 9.81, PULL = 0.12, SWING = 0.5;
   const rbind = rmesh.map(([m2]) => Float32Array.from(m2.geometry.attributes.position.array));
   const rbindN = rmesh.map(([m2]) => { const a = m2.geometry.attributes.normal; a.setUsage(THREE.DynamicDrawUsage); return Float32Array.from(a.array); });
   const ebc = new Float32Array(A.embBar.length / 2 * 3);
@@ -268,9 +268,13 @@ async function attachSim(root, it, v1root) {
       x[a] += dx * c; x[a + 1] += dy * c; x[a + 2] += dz * c; x[b] -= dx * c; x[b + 1] -= dy * c; x[b + 2] -= dz * c;
     }
   }
-  let acc = 0, settle = 0;
+  let acc = 0, calm = 0;
   const sim = { root, step(dt) {
     acc = Math.min(acc + dt, 1 / 20); if (acc < 1 / 60) return; const fdt = acc; acc = 0;
+    // rest when the cloth has settled and neither the pose nor the body is changing
+    const key = morphMesh.morphTargetInfluences.join(), moving = rig.t < 1 || key !== infKey;
+    if (!moving && calm > 40) return;
+    if (moving) calm = 0;
     const T0 = performance.now(); tgt0.set(tgt); targets(tgt); const h = fdt / SUB; const T1 = performance.now();
     for (let s = 1; s <= SUB; s++) {
       const a = s / SUB;
@@ -290,7 +294,9 @@ async function attachSim(root, it, v1root) {
         if (pen < R) { const c = R - pen; x[k] += un[best] * c; x[k + 1] += un[best + 1] * c; x[k + 2] += un[best + 2] * c; }
       }
       const damp = 0.985;
-      for (let i = 0; i < n * 3; i++) vel[i] = (x[i] - xp[i]) / h * damp;
+      let mv = 0;
+      for (let i = 0; i < n * 3; i++) { const dv = x[i] - xp[i]; vel[i] = dv / h * damp; if (dv > mv) mv = dv; else if (-dv > mv) mv = -dv; }
+      if (s === SUB) calm = mv < 2e-5 ? calm + 1 : 0;
     }
     const T2 = performance.now(); render(); sim.ms = [T1 - T0, T2 - T1, performance.now() - T2];
   } };
