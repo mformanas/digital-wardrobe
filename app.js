@@ -707,7 +707,7 @@ async function nedoOn(m, it) {
       if (snap) {
         snap = false; rig.skeleton.update(); m.updateMatrixWorld(true);
         const st = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(st, i * 3);
-        tuckUnderHands(st);
+        if (it.slot === 'top') tuckUnderHands(st);
         const w = new Float32Array(cloth.initial.length);
         for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) w[3 * cloth.vertexMap[i] + c] = st[3 * i + c];
         updateHandsOff(drape);
@@ -718,6 +718,7 @@ async function nedoOn(m, it) {
       for (const i of pins) cloth.setPinPosition(i, skinnedWorld(i, v));
       return true;   // ready: the shared step below moves every garment's cloth at once
     },
+    resnap() { snap = true; },
     off() { mesh.visible = false; sk.visible = true; },
     on() { mesh.visible = true; sk.visible = false; } };
   m.userData.drape = rec; drapes.push(rec); window.dwDrape = rec; (window.dwDrapes ||= {})[it.slot] = rec;
@@ -730,7 +731,9 @@ function stepDrapes(dt) {
   let ready = true; for (const d of drapes) if (!d.step(dt)) ready = false;
   if (!ready) return;
   drapeBusy = true; const t0 = performance.now();
-  drapeEngine.then((drape) => drape.step(Math.min(dt, 1 / 30))).finally(() => { drapeBusy = false; const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
+  drapeEngine.then((drape) => drape.step(Math.min(dt, 1 / 30))).finally(() => { drapeBusy = false;
+    // if a cloth ever flies apart (it can on the first step after a big pose change), start it again from the body
+    for (const d of drapes) { const b = d.mesh.geometry.boundingSphere; if (b && (b.radius > 1.6 || !isFinite(b.radius))) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
 }
 
 /* ---------- three-simplecloth on a worn garment ---------- */
