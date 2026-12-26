@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226u';
+const V = '20261226v';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -55,6 +55,7 @@ function resize() {
 const ro = new ResizeObserver(resize); ro.observe(canvas);
 let lastT = performance.now();
 const sims = [];   // live cloth on worn garments
+window.dwSims = sims;
 renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) || 0; lastT = t; stepRigs(dt); for (const q of sims) q.step(dt); controls.update(); renderer.render(scene, camera); });
 
 /* ---------- poses ---------- */
@@ -178,7 +179,7 @@ async function attachSim(root, it, v1root) {
   const ub = new Float32Array(nu * 3), un = new Float32Array(nu * 3), ubm = new Float32Array(nu * 3);
   const rest = new Float32Array(n * 3), tgt = new Float32Array(n * 3), tgt0 = new Float32Array(n * 3);
   const x = new Float32Array(n * 3), xp = new Float32Array(n * 3), vel = new Float32Array(n * 3);
-  const M = new Float32Array(rig.n * 16), nrm = new Float32Array(n * 3);
+  const M = new Float32Array(rig.n * 16), nrm = new Float32Array(n * 3), Am = new Float32Array(n * 12);
   let infKey = '';
   function boneMats() { for (let i = 0; i < rig.n; i++) _m.multiplyMatrices(rig.G[i], rig.Bi[i]).toArray(M, i * 16); }
   function lbs(px, py, pz, si, sw, o, out, k, nx) {   // 4-bone blend of point (and optionally a normal) into out[k]
@@ -205,7 +206,13 @@ async function attachSim(root, it, v1root) {
         ubm[j * 3] = X; ubm[j * 3 + 1] = Y; ubm[j * 3 + 2] = Z; }
     }
     boneMats();
-    for (let i = 0; i < n; i++) lbs(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2], A.skinIndex, gSW, i * 4, out, i * 3, null);
+    for (let i = 0; i < n; i++) {
+      const o = i * 12; Am.fill(0, o, o + 12);
+      for (let j = 0; j < 4; j++) { const w = gSW[i * 4 + j]; if (!w) continue; const m = A.skinIndex[i * 4 + j] * 16;
+        for (let c = 0; c < 3; c++) { Am[o + c] += w * M[m + c]; Am[o + 3 + c] += w * M[m + 4 + c]; Am[o + 6 + c] += w * M[m + 8 + c]; Am[o + 9 + c] += w * M[m + 12 + c]; } }
+      const px = rest[i * 3], py = rest[i * 3 + 1], pz = rest[i * 3 + 2];
+      for (let c = 0; c < 3; c++) out[i * 3 + c] = Am[o + c] * px + Am[o + 3 + c] * py + Am[o + 6 + c] * pz + Am[o + 9 + c];
+    }
     const nv = [0, 0, 0];
     for (let j = 0; j < nu; j++) { const v = U[j]; nv[0] = bN.getX(v); nv[1] = bN.getY(v); nv[2] = bN.getZ(v);
       lbs(ubm[j * 3], ubm[j * 3 + 1], ubm[j * 3 + 2], bsiA, bswA, v * 4, ub, j * 3, nv); un[j * 3] = nv[0]; un[j * 3 + 1] = nv[1]; un[j * 3 + 2] = nv[2]; }
@@ -219,23 +226,28 @@ async function attachSim(root, it, v1root) {
     mesh.parent.add(m2); mesh.parent.remove(mesh); rmesh.push([m2, off, counts[mi]]); off += counts[mi];
   });
   const F = A.faces, E = A.edges, Bp = A.bend, nE = A.restE.length, nB = A.restB.length;
-  const R = 0.006, SUB = 6, BEND = 0.12, G = 9.81;
+  const R = 0.006, SUB = 5, BEND = 0.12, G = 9.81, PULL = 0.12, SWING = 0.5;
+  const rbind = rmesh.map(([m2]) => Float32Array.from(m2.geometry.attributes.position.array));
+  const ebc = new Float32Array(A.embBar.length / 2 * 3);
+  for (let r = 0; r < ebc.length / 3; r++) {   // clamp each rendered vertex's triangle weights to the triangle
+    let v = Math.max(0, A.embBar[r * 2]), w = Math.max(0, A.embBar[r * 2 + 1]), u = Math.max(0, 1 - A.embBar[r * 2] - A.embBar[r * 2 + 1]); const t = u + v + w;
+    ebc[r * 3] = u / t; ebc[r * 3 + 1] = v / t; ebc[r * 3 + 2] = w / t;
+  }
   function render() {
-    nrm.fill(0);
-    for (let f = 0; f < F.length; f += 3) {
-      const a = F[f] * 3, b = F[f + 1] * 3, c = F[f + 2] * 3;
-      const e1x = x[b] - x[a], e1y = x[b + 1] - x[a + 1], e1z = x[b + 2] - x[a + 2], e2x = x[c] - x[a], e2y = x[c + 1] - x[a + 1], e2z = x[c + 2] - x[a + 2];
-      const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
-      for (const q of [a, b, c]) { nrm[q] += nx; nrm[q + 1] += ny; nrm[q + 2] += nz; }
-    }
-    for (const [m2, o, cnt] of rmesh) {
-      const P = m2.geometry.attributes.position, pa = P.array;
+    for (let ri = 0; ri < rmesh.length; ri++) {
+      const [m2, o, cnt] = rmesh[ri], P = m2.geometry.attributes.position, pa = P.array, rb = rbind[ri];
       for (let k = 0; k < cnt; k++) {
-        const r = o + k, f = A.embTri[r] * 3, a = F[f] * 3, b = F[f + 1] * 3, c = F[f + 2] * 3;
-        const v = A.embBar[r * 2], w = A.embBar[r * 2 + 1], u = 1 - v - w, h = A.embOff[r];
-        let nx = u * nrm[a] + v * nrm[b] + w * nrm[c], ny = u * nrm[a + 1] + v * nrm[b + 1] + w * nrm[c + 1], nz = u * nrm[a + 2] + v * nrm[b + 2] + w * nrm[c + 2];
-        const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-        pa[k * 3] = u * x[a] + v * x[b] + w * x[c] + h * nx; pa[k * 3 + 1] = u * x[a + 1] + v * x[b + 1] + w * x[c + 1] + h * ny; pa[k * 3 + 2] = u * x[a + 2] + v * x[b + 2] + w * x[c + 2] + h * nz;
+        const r = o + k, f = A.embTri[r] * 3, c3 = [F[f], F[f + 1], F[f + 2]], bw = [ebc[r * 3], ebc[r * 3 + 1], ebc[r * 3 + 2]];
+        let m0 = 0, m1 = 0, m2_ = 0, m3 = 0, m4 = 0, m5 = 0, m6 = 0, m7 = 0, m8 = 0, m9 = 0, m10 = 0, m11 = 0, ox = 0, oy = 0, oz = 0, dx = 0, dy = 0, dz = 0;
+        for (let q = 0; q < 3; q++) {
+          const p = c3[q], w = bw[q]; if (!w) continue; const a12 = p * 12, p3 = p * 3;
+          m0 += w * Am[a12]; m1 += w * Am[a12 + 1]; m2_ += w * Am[a12 + 2]; m3 += w * Am[a12 + 3]; m4 += w * Am[a12 + 4]; m5 += w * Am[a12 + 5];
+          m6 += w * Am[a12 + 6]; m7 += w * Am[a12 + 7]; m8 += w * Am[a12 + 8]; m9 += w * Am[a12 + 9]; m10 += w * Am[a12 + 10]; m11 += w * Am[a12 + 11];
+          ox += w * (rest[p3] - A.pos[p3]); oy += w * (rest[p3 + 1] - A.pos[p3 + 1]); oz += w * (rest[p3 + 2] - A.pos[p3 + 2]);
+          dx += w * (x[p3] - tgt[p3]); dy += w * (x[p3 + 1] - tgt[p3 + 1]); dz += w * (x[p3 + 2] - tgt[p3 + 2]);
+        }
+        const px = rb[k * 3] + ox, py = rb[k * 3 + 1] + oy, pz = rb[k * 3 + 2] + oz;
+        pa[k * 3] = m0 * px + m3 * py + m6 * pz + m9 + dx; pa[k * 3 + 1] = m1 * px + m4 * py + m7 * pz + m10 + dy; pa[k * 3 + 2] = m2_ * px + m5 * py + m8 * pz + m11 + dz;
       }
       P.needsUpdate = true; m2.geometry.computeVertexNormals(); m2.geometry.computeBoundingSphere();
     }
@@ -256,12 +268,13 @@ async function attachSim(root, it, v1root) {
       const a = s / SUB;
       for (let i = 0; i < n * 3; i += 3) { xp[i] = x[i]; xp[i + 1] = x[i + 1]; xp[i + 2] = x[i + 2];
         vel[i + 1] -= G * h; x[i] += vel[i] * h; x[i + 1] += vel[i + 1] * h; x[i + 2] += vel[i + 2] * h; }
-      dist(E, A.restE, nE, 1.0); dist(Bp, A.restB, nB, BEND);
+      dist(E, A.restE, nE, 1.0); dist(Bp, A.restB, nB, BEND); dist(E, A.restE, nE, 1.0);
       for (let i = 0; i < n; i++) {
         const k = i * 3, md = A.maxd[i];
         const tx = tgt0[k] + (tgt[k] - tgt0[k]) * a, ty = tgt0[k + 1] + (tgt[k + 1] - tgt0[k + 1]) * a, tz = tgt0[k + 2] + (tgt[k + 2] - tgt0[k + 2]) * a;
+        x[k] += (tx - x[k]) * PULL; x[k + 1] += (ty - x[k + 1]) * PULL; x[k + 2] += (tz - x[k + 2]) * PULL;
         let dx = x[k] - tx, dy = x[k + 1] - ty, dz = x[k + 2] - tz; const d = Math.hypot(dx, dy, dz);
-        if (d > md) { const c = md / d; x[k] = tx + dx * c; x[k + 1] = ty + dy * c; x[k + 2] = tz + dz * c; }
+        if (d > md * SWING) { const c = md * SWING / d; x[k] = tx + dx * c; x[k + 1] = ty + dy * c; x[k + 2] = tz + dz * c; }
         // nearest nearby body point: stay at least R outside it
         let best = -1, bd = 1e9;
         for (let j = 0; j < 8; j++) { const q = candU[i * 8 + j] * 3; const ex = x[k] - ub[q], ey = x[k + 1] - ub[q + 1], ez = x[k + 2] - ub[q + 2], dd = ex * ex + ey * ey + ez * ez; if (dd < bd) { bd = dd; best = q; } }
