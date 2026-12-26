@@ -881,29 +881,31 @@ function blankFace() {
   const ix = g.index.array;
   for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = wv[ix[t + c]], b = wv[ix[t + (c + 1) % 3]]; if (selSet.has(a)) nb.get(a).add(b); if (selSet.has(b)) nb.get(b).add(a); }
   const pos = new Map(); for (let i = 0; i < n; i++) if (wv[i] === i) pos.set(i, [P.getX(i), P.getY(i), P.getZ(i)]);
-  // Seen from the head's centre, every point has a direction and a distance. Smoothing only the distance over the surface
-  // irons out eyes, nose, lips and ears while the head keeps its size and shape, like a mannequin's.
-  const core = sel.filter((i) => w[i] > 0.95), c = [0, 0, 0];
-  for (const i of core) { const q = pos.get(i); c[0] += q[0] / core.length; c[1] += q[1] / core.length; c[2] += q[2] / core.length; }
-  const sd = [0, 0, 0]; for (const i of core) { const q = pos.get(i); for (let k = 0; k < 3; k++) sd[k] += (q[k] - c[k]) ** 2 / core.length; }
-  for (let k = 0; k < 3; k++) sd[k] = Math.sqrt(sd[k]) || 1;
-  const dir = new Map(), rad = new Map();
-  const toS = (q) => [(q[0] - c[0]) / sd[0], (q[1] - c[1]) / sd[1], (q[2] - c[2]) / sd[2]];
-  for (const [i, q] of pos) { const u = toS(q), r = Math.hypot(...u) || 1e-6; rad.set(i, r); if (selSet.has(i)) dir.set(i, u.map((x) => x / r)); }
-  // fit one smooth closed surface to the head (radius as a low-order function of direction), then put every head point on it
-  const basis = (d) => { const [x, y, z] = d; return [1, x, y, z, x * y, y * z, z * x, x * x - y * y, 3 * y * y - 1, x * (x * x - 3 * z * z), y * (3 * x * x - z * z) , z * (5 * y * y - 1), x * (5 * y * y - 1), x * y * z, y * (5 * y * y - 3), z * (x * x - z * z)]; };
-  const K = 16, solve = (pts) => { const A = Array.from({ length: K }, () => new Float64Array(K + 1));
-    for (const i of pts) { const b = basis(dir.get(i)), r = rad.get(i); for (let a = 0; a < K; a++) { for (let c2 = 0; c2 < K; c2++) A[a][c2] += b[a] * b[c2]; A[a][K] += b[a] * r; } }
-    for (let a = 0; a < K; a++) A[a][a] += 1e-6;
-    for (let a = 0; a < K; a++) { let piv = a; for (let r = a + 1; r < K; r++) if (Math.abs(A[r][a]) > Math.abs(A[piv][a])) piv = r; [A[a], A[piv]] = [A[piv], A[a]];
-      for (let r = 0; r < K; r++) if (r !== a) { const f = A[r][a] / A[a][a]; for (let c2 = a; c2 <= K; c2++) A[r][c2] -= f * A[a][c2]; } }
-    return A.map((row, a) => row[K] / row[a]); };
-  const fitR = (co, d) => basis(d).reduce((acc, b, k) => acc + b * co[k], 0);
-  let outer = core, co = solve(outer);
-  for (let pass = 0; pass < 3; pass++) { outer = core.filter((i) => rad.get(i) > fitR(co, dir.get(i)) - 0.06); co = solve(outer); }
-  for (const i of sel) { const f = Math.min(1, Math.max(0, (w[i] - 0.35) / 0.55)), d = dir.get(i), r = rad.get(i) + (fitR(co, d) - rad.get(i)) * f;
-    pos.set(i, [c[0] + d[0] * r * sd[0], c[1] + d[1] * r * sd[1], c[2] + d[2] * r * sd[2]]); }
-  window.dwFaceFit = outer.length;
+  // A mannequin head built from the head's own measurements: a rounded skull blended into a tapered jaw and chin,
+  // the way a display mannequin's head is shaped, with a smooth face (no eyes, nose, mouth or ears).
+  const core = sel.filter((i) => w[i] > 0.95).map((i) => pos.get(i));
+  const ext = (pts, k) => { let lo = 1e9, hi = -1e9; for (const q of pts) { lo = Math.min(lo, q[k]); hi = Math.max(hi, q[k]); } return [lo, hi]; };
+  const [ymin, ymax] = ext(core, 1), H = ymax - ymin;
+  const band = (a, b) => core.filter((q) => q[1] > ymin + a * H && q[1] < ymin + b * H);
+  const [xl, xr] = ext(band(0.62, 0.8), 0), cx = (xl + xr) / 2, W = xr - xl;            // skull width above the ears
+  const [zb, zf] = ext(band(0.62, 0.75), 2), D = zf - zb;                                 // back of the head to the forehead
+  const [jl, jr] = ext(band(0.08, 0.2), 0), JW = jr - jl;                                 // jaw width
+  const [, chinZ] = ext(band(0.02, 0.12), 2);
+  const ell = (p, c, r) => { const x = (p[0] - c[0]) / r[0], y = (p[1] - c[1]) / r[1], z = (p[2] - c[2]) / r[2]; return (Math.hypot(x, y, z) - 1) * Math.min(r[0], r[1], r[2]); };
+  const skullC = [cx, ymin + 0.6 * H, zb + 0.5 * D], skullR = [W / 2, 0.42 * H, 0.5 * D];
+  const jawC = [cx, ymin + 0.3 * H, (chinZ + zb) / 2 + 0.12 * D], jawR = [JW / 2 * 1.02, 0.3 * H, (chinZ - zb) / 2 * 0.86];
+  const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+  const sdf = (p) => smin(ell(p, skullC, skullR), ell(p, jawC, jawR), 0.06);
+  const C0 = [cx, ymin + 0.5 * H, zb + 0.5 * D];
+  const surfR = (d) => { let lo = 0, hi = 0.4; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; (sdf([C0[0] + d[0] * m, C0[1] + d[1] * m, C0[2] + d[2] * m]) < 0 ? (lo = m) : (hi = m)); } return lo; };
+  const inside = new Set();
+  for (const i of sel) { const q = pos.get(i), d = [q[0] - C0[0], q[1] - C0[1], q[2] - C0[2]], r = Math.hypot(...d) || 1e-6; d[0] /= r; d[1] /= r; d[2] /= r;
+    const R = surfR(d), f = Math.min(1, Math.max(0, (w[i] - 0.35) / 0.55));
+    if (w[i] > 0.9 && r < R - 0.012) inside.add(i);          // mouth and eye-socket insides
+    const rr = r + (R - r) * f; pos.set(i, [C0[0] + d[0] * rr, C0[1] + d[1] * rr, C0[2] + d[2] * rr]); }
+  if (inside.size) { const keep = []; for (let t = 0; t < ix.length; t += 3) { const a = wv[ix[t]], b = wv[ix[t + 1]], c2 = wv[ix[t + 2]];
+      if (inside.has(a) && inside.has(b) && inside.has(c2)) continue; keep.push(ix[t], ix[t + 1], ix[t + 2]); } g.setIndex(keep); }
+  window.dwFaceFit = { H: +H.toFixed(3), W: +W.toFixed(3), D: +D.toFixed(3), JW: +JW.toFixed(3), inside: inside.size };
   for (let i = 0; i < n; i++) { const q = pos.get(wv[i]); if (w[wv[i]] > 0.05) P.setXYZ(i, q[0], q[1], q[2]); }
   P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
 }
