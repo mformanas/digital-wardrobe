@@ -736,7 +736,7 @@ async function nedoOn(m, it) {
         if (!(l < 1e9)) { worst = 1e9; over = 1e9; break; } if (l > worst) worst = l; if (l > 4) over++; }
       (window.dwStretchBy ||= {})[it.id] = worst; (window.dwOverBy ||= {})[it.id] = over;
       // a few edges can look stretched where the rest shape was mended; coming apart means many edges at once, or one hugely
-      if (over > Math.max(4, edgeA.length * 0.01) || worst > 15) { blowup(); return; } }
+      if (over > Math.max(8, edgeA.length * 0.03) || worst > 15) { blowup(); return; } }
     for (let k = 0; k < band.length; k++) { const i = band[k], w = bandW[k]; skinnedWorld(i, sv);
       P.setXYZ(i, P.getX(i) + (sv.x - P.getX(i)) * w, P.getY(i) + (sv.y - P.getY(i)) * w, P.getZ(i) + (sv.z - P.getZ(i)) * w); }
     if (it.slot === 'bottom') {   // where the tee hangs over the jeans, draw the jeans' top a little in, so the tee always covers it
