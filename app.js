@@ -613,13 +613,18 @@ async function nedoOn(m, it) {
   // boundary loops, and the one whose points sit highest is the neckline
   const badj = new Map();
   for (const [k, c] of edgeCount) if (c === 1) { const [a, b] = k.split('_').map(Number); (badj.get(a) || badj.set(a, []).get(a)).push(b); (badj.get(b) || badj.set(b, []).get(b)).push(a); }
-  const seen = new Set(); let neck = null, neckY = -1e9;
+  const seen = new Set(); let neck = null, neckY = -1e9; const allLoops = [];
   for (const st of badj.keys()) { if (seen.has(st)) continue;
     const loop = [], q = [st]; seen.add(st);
     while (q.length) { const a = q.pop(); loop.push(a); for (const b of badj.get(a)) if (!seen.has(b)) { seen.add(b); q.push(b); } }
     let y = 0; for (const a of loop) y += bp.getY(a); y /= loop.length;
-    if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; } }
+    if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; }
+    if (loop.length > 8) allLoops.push(loop); }
   const pinW = new Set(neck); for (const a of neck) for (const b of nbr.get(a)) pinW.add(b);
+  if (it.sleeve === 'long') {   // ribbed cuffs grip the wrists: the two openings furthest out to the sides follow the arms
+    const side = allLoops.filter((L) => L !== neck).map((L) => { let x = 0; for (const q of L) x += bp.getX(q); return [Math.abs(x / L.length), L]; }).sort((p, q) => q[0] - p[0]).slice(0, 2);
+    for (const [, L] of side) for (const q of L) { pinW.add(q); for (const b of nbr.get(q)) pinW.add(b); }
+  }
   // (the inner leg and thighs used to be held to the fitted shape; with small time steps the cloth no longer needs that, and
   //  the fitted shape itself cuts into a thigh lifted mid-stride, which pulled the leg through the denim)
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
@@ -711,6 +716,9 @@ async function nedoOn(m, it) {
   if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.02, 0.02); mesh.material.roughness = 0.92;
     for (const t of [mesh.material.map, mesh.material.normalMap]) if (t) { t.anisotropy = 8; t.needsUpdate = true; } }   // pinstripes stay crisp at an angle
   else { mesh.material.polygonOffset = true; mesh.material.polygonOffsetFactor = -1.5; mesh.material.polygonOffsetUnits = -6; }   // the tee wins where it meets the jeans' waistband
+  if (it.normal !== undefined && mesh.material.normalScale) {   // a garment's own bump strength (fleece is smooth)
+    mesh.material.normalScale.set(it.normal, it.normal);
+    for (const q of m.userData.skinnedAll) if (q.material && q.material.normalScale) q.material.normalScale.set(it.normal, it.normal); }
   // near the neckline the cloth eases into the shape the collar band follows: full at the neck edge, fading out over 1.5 cm,
   // so the band and the cloth meet cleanly with no ridge and no cloth poking over the collar
   const band = [], bandW = [];
@@ -751,7 +759,7 @@ async function nedoOn(m, it) {
         for (let i = 0; i < P.count; i++) { const y = P.getY(i), t = Math.min(1, Math.max(0, (y - hem - 0.004) / 0.025)); if (!t) continue;
           // under the top: pull the denim in by up to 3 cm, but never closer to the body than the fitted jeans sit
           const dx = P.getX(i) - cx, dz = P.getZ(i) - cz, r = Math.hypot(dx, dz) || 1; skinnedWorld(i, sv);
-          const rFit = Math.hypot(sv.x - cx, sv.z - cz), r2 = Math.max(Math.min(r, rFit - 0.002), r - 0.03 * t * t * (3 - 2 * t)), k = r2 / r;
+          const rFit = Math.hypot(sv.x - cx, sv.z - cz), r2 = Math.max(Math.min(r, rFit - 0.018), r - 0.04 * t * t * (3 - 2 * t)), k = r2 / r;   // hidden under the top, so it may sit close to the skin
           P.setXYZ(i, cx + dx * k, y, cz + dz * k); }
       }
     }

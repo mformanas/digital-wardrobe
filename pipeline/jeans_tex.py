@@ -1,7 +1,7 @@
 """Clean denim albedo + normal in the jeans' UV layout, from the photo atlas: keep the pinstripes, seams, pockets and
 rivets (fine detail) and take out the crease shading (broad light and dark), so the jeans look ironed."""
 import json, numpy as np, cv2
-W = '/home/user/work'; gid = 'jeans'
+W = '/home/user/work'; gid = __import__('os').environ.get('GID', 'jeans')
 P = json.load(open(f'{W}/garments/{gid}_pattern.json')); V2 = np.array(P['v2']); nb = P['nb']
 img = cv2.imread(f'{W}/garments/{gid}_albedo.jpg').astype(np.float32) / 255; TH, TW = img.shape[:2]
 A = np.c_[V2, np.ones(len(V2))]
@@ -9,7 +9,7 @@ mask = np.zeros((TH, TW), np.uint8)
 for key in ('uvF', 'uvB'):
     c = np.linalg.lstsq(A, np.array(P[key]), rcond=None)[0]; uv = np.c_[V2[:nb], np.ones(nb)] @ c
     pts = np.c_[uv[:, 0] * TW, (1 - uv[:, 1]) * TH].astype(np.int32); cv2.fillPoly(mask, [pts], 255)
-inner = cv2.erode(mask, np.ones((25, 25), np.uint8)) > 0
+_E = int(__import__('os').environ.get('ERODE', '25')); inner = cv2.erode(mask, np.ones((_E, _E), np.uint8)) > 0
 m = inner.astype(np.float32)
 lin = img ** 2.2
 lum = lin.mean(2)
@@ -27,7 +27,7 @@ _ang = float(__import__('os').environ.get('VBLUR', '6'))
 _stripe = cv2.GaussianBlur(_mid, (1, 0), sigmaX=0.01, sigmaY=_ang)      # blur along the stripes only
 detail = np.nan_to_num(np.exp(_stripe + _fine * float(__import__('os').environ.get('WEAVE', '1.0'))), nan=1.0, posinf=1.0, neginf=1.0).astype(np.float32)
 detail = 1 + (detail - 1) * float(__import__('os').environ.get('DETAIL', '0.6'))
-chroma = np.stack([mblur(lin[..., k], 40) for k in range(3)], -1)
+chroma = np.stack([mblur(lin[..., k], float(__import__('os').environ.get('CHROMA', '40'))) for k in range(3)], -1)
 chroma /= np.maximum(chroma.mean(2, keepdims=True), 1e-4)
 target = np.median(lum[inner])
 out = (target * detail)[..., None] * chroma
@@ -36,6 +36,8 @@ wm = inner.astype(np.float32); fill = out * wm[..., None]
 for sg in (2, 4, 8, 16, 32, 64, 128):     # bleed the garment's own colours outward, so seam texels never pick up a flat fill
     num = cv2.GaussianBlur(fill, (0, 0), sg); den = cv2.GaussianBlur(wm, (0, 0), sg)[..., None]
     hole = (wm < 0.5) & (den[..., 0] > 1e-3); fill[hole] = (num / np.maximum(den, 1e-6))[hole]; wm = np.maximum(wm, (den[..., 0] > 1e-3).astype(np.float32))
+if __import__('os').environ.get('FLATFILL') == '1':   # outside the panels: the garment's own median colour, no smears from the photo's edge
+    fill = np.broadcast_to(np.median(out[inner], 0), out.shape)
 out = np.where(inner[..., None], out, fill)
 out = out * float(__import__('os').environ.get('DARK', '0.8'))
 out = np.clip(out, 0, 1) ** (1 / 2.2)

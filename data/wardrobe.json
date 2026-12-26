@@ -52,7 +52,8 @@
     "bendStiffness": 0.003,
     "friction": 0.55
    },
-   "sleeve": "long"
+   "sleeve": "long",
+   "normal": 0.12
   },
   {
    "id": "jacket",

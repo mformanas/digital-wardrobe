@@ -8,6 +8,11 @@ W = '/home/user/work'; GID = sys.argv[1] if len(sys.argv) > 1 else 'tee-purple'
 AREA = float(os.environ.get('AREA', '1.0'))  # max triangle area, cm^2
 P = json.load(open(f'{W}/garments/{GID}_pattern.json'))
 V2 = np.array(P['v2']); nb = P['nb']; tags = list(P['tags'])
+_PS = float(os.environ.get('PATSCALE', '1'))
+if _PS != 1:   # the photo's scale came out wrong for this garment: grow the whole pattern
+    V2 = V2 * _PS; P['cfg']['width_cm'] = P['cfg'].get('width_cm', 50) * _PS
+    for _k in ('-1', '1'):
+        if _k in P.get('info', {}): P['info'][_k]['pivot'] = [c * _PS for c in P['info'][_k]['pivot']]
 B = V2[:nb].copy()
 # --- the whole slanted sleeve end is the opening (the pattern tagged only its lower corner, which sewed most sleeve ends shut)
 if os.environ.get('RETAG', '1') == '1' and P['cfg'].get('kind') == 'top':

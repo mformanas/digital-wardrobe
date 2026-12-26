@@ -39,8 +39,47 @@ def panel_init(key, m, Q):
     Qm = lo + (Q - qlo) / (qhi - qlo) * (hi - lo)
     li = LinearNDInterpolator(pat, OV[m]); out = li(Qm); bad = np.isnan(out[:, 0])
     out[bad] = NearestNDInterpolator(pat, OV[m])(Qm[bad]); return out
+def proc_init():
+    # wrap the flat pattern round the body: sleeves turned to the arm angle, front panel just in front of the body's front
+    # surface and the back panel just behind its back, read from a front-view depth map of the body
+    ZT = float(os.environ.get('ZTOP0', '1.485')); OFF = float(os.environ.get('INITOFF', '0.02'))
+    G = 0.01; gx = np.floor(BV[:, 0] / G).astype(int); gz = np.floor(BV[:, 2] / G).astype(int)
+    front, back = {}, {}
+    for x_, z_, y_ in zip(gx, gz, BV[:, 1]):
+        k = (x_, z_); front[k] = min(front.get(k, 9), y_); back[k] = max(back.get(k, -9), y_)
+    keys = np.array(list(front.keys())); kt = cKDTree(keys)
+    def depth(xs, zs):
+        q = np.c_[np.floor(xs / G), np.floor(zs / G)]; d, j = kt.query(q, k=6); kk = keys[j]
+        f = np.array([[front[tuple(a)] for a in row] for row in kk]).min(1); b = np.array([[back[tuple(a)] for a in row] for row in kk]).max(1)
+        return f, b, d[:, 0] * G
+    def widen(XY):   # start the sleeves a bit wider than they are, so the seam never cuts through the arm
+        X_, Y_ = XY[:, 0].copy(), XY[:, 1].copy(); k = float(os.environ.get('SLEEVE_W', '1.0')); hwT = cfg['width_cm'] / 2
+        if k == 1.0: return XY
+        for side in ('-1', '1'):
+            sv = info[side]; sd = int(side); piv = np.array(sv['pivot']); ax = np.array(sv['axis']); nrm = np.array([-ax[1], ax[0]])
+            rel = np.stack([X_ - piv[0], Y_ - piv[1]], 1); along = rel @ ax; perp = rel @ nrm
+            w = np.clip((sd * X_ - (hwT - 2)) / 6, 0, 1) * (along > -2)
+            perp2 = perp * (1 + (k - 1) * w); X_ = np.where(w > 0, piv[0] + along * ax[0] + perp2 * nrm[0], X_); Y_ = np.where(w > 0, piv[1] + along * ax[1] + perp2 * nrm[1], Y_)
+        return np.c_[X_, Y_]
+    def place(XY, sign):
+        R2 = arm_rot(widen(XY)); xs = R2[:, 0] / 100; zs = ZT - R2[:, 1] / 100
+        if os.environ.get('LIFT', '0') == '1':   # lift the garment's top over the body's shoulders and arms, column by column
+            bins = np.floor(xs / 0.02).astype(int); bb = np.floor(BV[:, 0] / 0.02).astype(int); hm = BV[:, 2] < 1.45
+            for bi in np.unique(bins):
+                sel = bins == bi; bsel = (bb == bi) & hm
+                if not bsel.any(): continue
+                gz = zs[sel].max(); bz = BV[bsel, 2].max(); sh = min(0.15, max(0.0, bz + 0.02 - gz))
+                if sh > 0: zs[sel] += sh * np.clip(1 - (gz - zs[sel]) / 0.3, 0, 1)
+        f, b, far = depth(xs, zs); mid = 0.5 * (f + b)
+        y = np.where(sign < 0, f - OFF, b + OFF)
+        return np.c_[xs, y, zs], mid
+    pf3, mf = place(X, -1); pb3, mb = place(Xb, 1)
+    v = np.zeros((nxt, 3)); v[:N] = pf3; v[bmap[~issew]] = pb3[~issew]; v[sew] = pf3[sew]; v[sew, 1] = mf[sew]
+    return v
 if os.environ.get('INITNPZ'):
     verts = _I['V'].astype(float).copy(); assert len(verts) == nxt
+elif os.environ.get('INIT_PROC') == '1':
+    verts = proc_init()
 else:
     pf3 = panel_init('uvF', ouv[:, 0] < 0.5, X); pb3 = panel_init('uvB', ouv[:, 0] >= 0.5, Xb)
     verts = np.zeros((nxt, 3)); verts[:N] = pf3; verts[bmap[~issew]] = pb3[~issew]; verts[sew] = 0.5 * (pf3[sew] + pb3[sew])
