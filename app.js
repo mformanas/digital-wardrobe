@@ -605,6 +605,12 @@ async function nedoOn(m, it) {
   const pinW = new Set(neck); for (const a of neck) for (const b of nbr.get(a)) pinW.add(b);
   // jeans: the hems ride on the feet. Left free, a foot coming down traps the hem against the floor and the cloth blows up mid-walk
   if (it.slot === 'bottom') for (const [y, loop] of window._loops) if (y < neckY - 0.5) for (const a of loop) pinW.add(a);
+  // and the inner leg, crotch to knee, follows the legs: free, it gets squeezed between the thighs as they pass and blows up
+  if (it.slot === 'bottom') {
+    const yTop = neckY - 0.25, yBot = yTop - 0.38, bins = new Map(), bin = (y) => Math.floor(y / 0.02);
+    for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; const b = bin(y), ax = Math.abs(bp.getX(i)); if (!(bins.get(b) <= ax)) bins.set(b, ax); }
+    for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; if (Math.abs(bp.getX(i)) < bins.get(bin(y)) + 0.03) pinW.add(weld[i]); }
+  }
   window._loops = [];
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
   window.dwPins = pins.length;
