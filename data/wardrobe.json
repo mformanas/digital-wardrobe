@@ -69,7 +69,9 @@
    "slot": "top",
    "status3d": "draft",
    "model": "assets/models/jacket.glb",
-   "sleeve": "long"
+   "sleeve": "long",
+   "catalog": "hanger",
+   "catalogModel": "assets/models/jacket_hanger.glb"
   },
   {
    "id": "jeans",
