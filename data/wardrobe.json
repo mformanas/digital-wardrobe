@@ -30,7 +30,9 @@
    "slot": "top",
    "status3d": "ready",
    "model": "assets/models/tee-black.glb",
-   "cloth": "nedo"
+   "cloth": "nedo",
+   "catalog": "hanger",
+   "catalogModel": "assets/models/tee-black_hanger.glb"
   },
   {
    "id": "hoodie",
@@ -81,7 +83,9 @@
    "slot": "bottom",
    "status3d": "ready",
    "model": "assets/models/jeans.glb",
-   "cloth": "nedo"
+   "cloth": "nedo",
+   "catalog": "hanger",
+   "catalogModel": "assets/models/jeans_hanger.glb"
   }
  ],
  "bodyMorph": "assets/models/body_v2_morph.glb",
