@@ -941,7 +941,7 @@ function paletteOf(tex) {
   for (const g of groups.filter((q) => q.n > S.length * 0.02).sort((p, q) => q.n - p.n)) {
     const near = kept.find((h) => d255(h.hex, g.hex) < 30); if (near) { near.fs.push(g.c); near.n += g.n; } else kept.push({ fs: [g.c], n: g.n, rgb: g.rgb, hex: g.hex }); }
   const pal = kept.slice(0, 4).map((g) => ({ fs: g.fs, rgb: g.rgb, hex: g.hex, L: 0.2126 * g.rgb[0] + 0.7152 * g.rgb[1] + 0.0722 * g.rgb[2] }));
-  b.pal = pal; b.feat = feat; return pal;
+  b.pal = pal; b.feat = feat; b.dbg = groups.map((g) => [g.n, g.c.map((v) => +v.toFixed(2)), g.hex]); return pal;
 }
 function recolorTexture(tex, pal, colors) {
   const b = texPixels(tex); if (!b) return tex; const feat = b.feat || paletteOf(tex) && b.feat;
@@ -962,6 +962,7 @@ function recolorTexture(tex, pal, colors) {
   const t2 = new THREE.CanvasTexture(c); t2.flipY = tex.flipY; t2.colorSpace = tex.colorSpace; t2.wrapS = tex.wrapS; t2.wrapT = tex.wrapT; t2.anisotropy = 8;
   t2.channel = tex.channel; t2.needsUpdate = true; return t2;
 }
+window.dwPalette = (slot) => { const t = mainTexture(slot); paletteOf(t); return palCache.get(t).dbg; };
 function mainTexture(slot) { const m = worn[slot]; if (!m) return null; const d = m.userData.drape; const mat = d ? d.mesh.material : null;
   let t = mat && (mat.userData.map0 || mat.map); if (!t) m.traverse((o) => { if (!t && o.isMesh && o.material && (o.material.userData.map0 || o.material.map)) t = o.material.userData.map0 || o.material.map; }); return t; }
 function paintGarment(slot) {
