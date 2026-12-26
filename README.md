@@ -39,3 +39,10 @@ Skin tone is a colour picker on the page; it and the pose save to the Google She
 Try-on uses the adjustable body too. Garments were draped on the first body, so `pipeline/garment_fit.py` records, for each
 garment vertex, its nearest body points (`*.fit.bin`); the page moves each garment by the difference between the two
 bodies there and by every body slider's change, so the clothes follow the body you set.
+
+## Catalog on hangers (3D)
+
+Catalog pieces hang on a wooden hanger in 3D. `pipeline/hang_newton.py` re-meshes the garment's sewing pattern
+(about 1 cm triangles), joins front and back at the seams and hangs it on the hanger with Newton's Style3D garment
+solver (open source, Apache-2.0). `pipeline/hang_scene.py` textures it in Blender, `pipeline/hang_render.py` renders the
+card images and `pipeline/hang_export.py` writes `assets/models/<id>_hanger.glb`, which the catalog opens in a 3D viewer.

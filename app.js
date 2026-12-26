@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226l';
+const V = '20261226m';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -417,7 +417,7 @@ document.addEventListener('click', (e) => {
 });
 function renderGrid() {
   $('grid').innerHTML = data.items.filter((x) => x.catalog).map((x) => `<button class="card" data-card="${esc(x.id)}">
-    <div class="ph"><img class="f" src="${esc(catImg(x, 'front'))}" alt="${esc(x.name)}, front" loading="lazy"><img class="b" src="${esc(catImg(x, 'back'))}" alt="${esc(x.name)}, back" loading="lazy"></div>
+    <div class="ph">${x.catalogModel ? '<i class="tag3d">3D</i>' : ''}<img class="f" src="${esc(catImg(x, 'front'))}" alt="${esc(x.name)}, front" loading="lazy"><img class="b" src="${esc(catImg(x, 'back'))}" alt="${esc(x.name)}, back" loading="lazy"></div>
     <div class="meta"><b>${esc(x.name)}</b><small><i class="dot" style="background:${esc(x.swatch)}"></i>${esc(x.color)}</small><small>${esc(x.type)} · ${esc(STATUS[x.status3d])}</small></div></button>`).join('');
 }
 function setVersion(v) {
@@ -435,6 +435,7 @@ $('grid').addEventListener('click', (e) => {
   const rows = [['Type', x.type], ['Colour', x.color], ['Brand', x.brand], ['Material (est.)', x.material], ['Details', x.details], ['3D', STATUS[x.status3d]]];
   $('m-dl').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
   $('m-try').hidden = !x.model; $('modal').hidden = false; $('m-close').focus();
+  showCat3d(x);
 });
 const closeModal = () => { $('modal').hidden = true; };
 $('m-close').addEventListener('click', closeModal);
@@ -444,6 +445,39 @@ $('m-try').addEventListener('click', () => {
   if (!current?.model) return; state[current.slot] = current.id; save(); renderPicks(); wear(current.slot); closeModal();
   location.hash = 'fit';
 });
+
+/* ---------- 3D catalog viewer (garment on its hanger) ---------- */
+let cat3d = null, catShown = null;
+function cat3dInit() {
+  const c = $('m3d-canvas');
+  const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true });
+  r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
+  const s = new THREE.Scene();
+  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.55;
+  const k = new THREE.DirectionalLight(0xffffff, 1.5); k.position.set(-1.5, 2.5, 3); s.add(k, new THREE.HemisphereLight(0xffffff, 0x9a948a, 0.5));
+  const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
+  const ctl = new OrbitControls(cam, c); ctl.enableDamping = true; ctl.minDistance = 0.6; ctl.maxDistance = 4;
+  cat3d = { r, s, cam, ctl, obj: null };
+  r.setAnimationLoop(() => {
+    if ($('modal').hidden || $('m3d').hidden) return;
+    const b = c.getBoundingClientRect(); if (!b.width) return;
+    if (c.width !== Math.round(b.width * r.getPixelRatio())) { r.setSize(b.width, b.height, false); cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); }
+    ctl.update(); r.render(s, cam);
+  });
+}
+async function showCat3d(x) {
+  const on = !!x.catalogModel && version !== 'photo';
+  $('m3d').hidden = !on; $('m-front').hidden = on; $('m-back').hidden = on;
+  if (!on) return;
+  if (!cat3d) cat3dInit();
+  catShown = x.id;
+  const m = await load(x.catalogModel);
+  if (catShown !== x.id) return;
+  if (cat3d.obj) cat3d.s.remove(cat3d.obj);
+  cat3d.obj = m; cat3d.s.add(m);
+  const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+  cat3d.ctl.target.copy(c); cat3d.cam.position.set(c.x, c.y + size.y * 0.05, c.z + Math.max(size.x, size.y) * 2.3); cat3d.ctl.update();
+}
 
 /* ---------- boot ---------- */
 (async () => {

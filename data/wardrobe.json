@@ -14,7 +14,8 @@
    "slot": "top",
    "status3d": "ready",
    "model": "assets/models/tee-purple.glb",
-   "catalog": "hanger"
+   "catalog": "hanger",
+   "catalogModel": "assets/models/tee-purple_hanger.glb"
   },
   {
    "id": "tee-black",

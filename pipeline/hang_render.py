@@ -1,7 +1,7 @@
 import bpy, math, sys, os, mathutils
 GID = sys.argv[sys.argv.index('--') + 1]; SIDE = sys.argv[sys.argv.index('--') + 2]; OUTF = sys.argv[sys.argv.index('--') + 3]
 W = '/home/user/work'
-bpy.ops.wm.open_mainfile(filepath=f'{W}/hang/{GID}_hung.blend'); sc = bpy.context.scene
+BL = os.environ.get('BLEND', f'{W}/hang/{GID}_hung.blend'); bpy.ops.wm.open_mainfile(filepath=BL); sc = bpy.context.scene
 objs = [o for o in sc.objects if o.type == 'MESH']
 from mathutils import Vector
 pts = [o.matrix_world @ Vector(c) for o in objs for c in o.bound_box]
@@ -10,7 +10,8 @@ ctr = (mn + mx) / 2; size = max(mx.x - mn.x, mx.z - mn.z)
 cam = bpy.data.objects.new('cam', bpy.data.cameras.new('cam')); sc.collection.objects.link(cam); sc.camera = cam
 cam.data.lens = 85; d = size * 1.12 / (36 / 85)
 s = -1 if SIDE == 'front' else 1
-cam.location = (ctr.x, s * d, ctr.z); cam.rotation_euler = (math.radians(90), 0, 0 if SIDE == 'front' else math.radians(180))
+yaw = math.radians(float(os.environ.get('YAW', '0')))
+cam.location = (ctr.x + d * math.sin(yaw) * (-s), s * d * math.cos(yaw), ctr.z); cam.rotation_euler = (math.radians(90), 0, (0 if SIDE == 'front' else math.radians(180)) + (yaw if SIDE == 'front' else yaw))
 def area(name, loc, energy, size_, rot_to):
     L = bpy.data.lights.new(name, 'AREA'); L.energy = energy; L.size = size_; o = bpy.data.objects.new(name, L); sc.collection.objects.link(o)
     o.location = loc; dvec = (Vector(rot_to) - Vector(loc)); o.rotation_euler = dvec.to_track_quat('-Z', 'Y').to_euler(); return o
