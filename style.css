@@ -72,3 +72,13 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font
 .sl label{font-size:14px}.sl output{font-size:13px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
 .sl input{width:100%;accent-color:var(--acc);height:28px}
 .ghost{min-height:44px;margin-top:12px;padding:0 16px;border:1px solid var(--line);background:transparent;border-radius:4px;font-size:14px}
+
+.sl{grid-template-columns:92px minmax(0,1fr) 48px 44px}
+.sl .rs{width:44px;height:44px;border:1px solid var(--line);background:transparent;border-radius:4px;font-size:18px;line-height:1}
+.sl .rs:disabled{opacity:.35;cursor:default}
+.sheetbox{margin-top:18px;border-top:1px solid var(--line);padding-top:4px}
+.sheetform{display:grid;gap:6px;margin-top:8px}
+.sheetform label{font-size:13px;color:var(--mute)}
+.sheetform input{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--stage);color:var(--ink);font:inherit;font-size:15px}
+.sheetform button{margin-top:6px;justify-self:start}
+.sheeton{display:flex;flex-wrap:wrap;gap:8px}.sheeton .ghost{margin-top:8px}

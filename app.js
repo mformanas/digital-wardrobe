@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226b';
+const V = '20261226c';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -79,7 +79,7 @@ $('showbody').addEventListener('change', (e) => { if (body) body.visible = e.tar
 
 /* ---------- body sliders ---------- */
 let morphBody = null, morphMesh = null, morphInfo = null, mode = 'try';
-let widths = {};
+let widths = {}, est = {};
 try { widths = JSON.parse(localStorage.getItem('dw-widths') || '{}'); } catch (e) {}
 const saveWidths = () => { try { localStorage.setItem('dw-widths', JSON.stringify(widths)); } catch (e) {} };
 function applyWidths() {
@@ -93,26 +93,33 @@ function applyWidths() {
     kg += w * p.wider.mass_kg + n * p.narrower.mass_kg;
     waist += w * p.wider.waist_cm + n * p.narrower.waist_cm;
   }
-  $('st-w').textContent = `${Math.round(kg * 2.20462)} lb`;
-  $('st-waist').textContent = `${Math.round(waist / 2.54)} in`;
+  est = { lb: Math.round(kg * 2.20462), inch: Math.round(waist / 2.54 * 10) / 10 };
+  $('st-w').textContent = `${est.lb} lb`;
+  $('st-waist').textContent = `${Math.round(est.inch)} in`;
 }
 function renderSliders() {
   $('sliders').innerHTML = morphInfo.parts.map((p) => `<div class="sl">
     <label for="sl-${esc(p.id)}">${esc(p.label)}</label>
     <input type="range" id="sl-${esc(p.id)}" data-part="${esc(p.id)}" min="-100" max="100" step="1" value="${widths[p.id] || 0}" aria-describedby="out-${esc(p.id)}">
-    <output id="out-${esc(p.id)}">${fmt(widths[p.id] || 0)}</output></div>`).join('');
+    <output id="out-${esc(p.id)}">${fmt(widths[p.id] || 0)}</output>
+    <button class="rs" data-reset="${esc(p.id)}" aria-label="Reset ${esc(p.label)}" title="Reset ${esc(p.label)}" ${widths[p.id] ? '' : 'disabled'}>↺</button></div>`).join('');
 }
 const fmt = (v) => (v > 0 ? `+${v}%` : v < 0 ? `${v}%` : '0');
 $('sliders').addEventListener('input', (e) => {
   const t = e.target.closest('input[data-part]'); if (!t) return;
   widths[t.dataset.part] = +t.value; $(`out-${t.dataset.part}`).textContent = fmt(+t.value);
-  applyWidths(); saveWidths();
+  const rb = document.querySelector(`[data-reset="${t.dataset.part}"]`); if (rb) rb.disabled = !+t.value;
+  applyWidths(); saveWidths(); queueSheetSave();
+});
+$('sliders').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-reset]'); if (!b) return;
+  const t = $(`sl-${b.dataset.reset}`); t.value = 0; t.dispatchEvent(new Event('input', { bubbles: true }));
 });
 $('sliders').addEventListener('dblclick', (e) => {
   const t = e.target.closest('input[data-part]'); if (!t) return;
   t.value = 0; t.dispatchEvent(new Event('input', { bubbles: true }));
 });
-$('body-reset').addEventListener('click', () => { widths = {}; saveWidths(); renderSliders(); applyWidths(); });
+$('body-reset').addEventListener('click', () => { widths = {}; saveWidths(); renderSliders(); applyWidths(); queueSheetSave(); });
 async function setMode(m) {
   mode = m; try { localStorage.setItem('dw-mode', m); } catch (e) {}
   const isBody = m === 'body';
@@ -126,12 +133,64 @@ async function setMode(m) {
     try {
       [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(bust(data.bodyMorphInfo)).then((r) => r.json())]);
       morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
-      scene.add(morphBody); renderSliders(); applyWidths();
+      scene.add(morphBody); renderSliders(); applyWidths(); if (sheet) sheetLoad();
       $('loading').hidden = true;
     } catch (e) { $('loading').textContent = 'Could not load the adjustable body.'; return; }
   }
   if (morphBody) morphBody.visible = isBody;
 }
+
+/* ---------- Google Sheet sync ---------- */
+let sheet = null, sheetTimer = null;
+try { sheet = JSON.parse(localStorage.getItem('dw-sheet') || 'null'); } catch (e) {}
+const URL_OK = (u) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
+const clock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function sheetUI(msg) {
+  $('sheet-form').hidden = !!sheet; $('sheet-on').hidden = !sheet;
+  $('sheet-status').textContent = msg || (sheet ? 'Connected to your Google Sheet.' : 'Not connected. Settings are kept in this browser only.');
+}
+async function sheetGet() {
+  const r = await fetch(`${sheet.url}?key=${encodeURIComponent(sheet.key)}&profile=default`);
+  const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error'); return j;
+}
+async function sheetLoad() {
+  if (!sheet) return;
+  sheetUI('Loading your settings from the sheet…');
+  try {
+    const j = await sheetGet();
+    if (j.widths) {
+      widths = {}; for (const [k, v] of Object.entries(j.widths)) if (v) widths[k] = v;
+      saveWidths(); if (morphInfo) { renderSliders(); applyWidths(); }
+      sheetUI(`Loaded from your sheet (saved ${clock(new Date(j.saved_at))}).`);
+    } else sheetUI('Connected. Nothing saved in the sheet yet.');
+  } catch (e) { sheetUI(e.message === 'wrong passphrase' ? 'The sheet said the passphrase is wrong.' : 'Could not reach the sheet.'); }
+}
+async function sheetSave() {
+  if (!sheet) return;
+  sheetUI('Saving…');
+  try {
+    const r = await fetch(sheet.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ key: sheet.key, profile: 'default', widths, est_weight_lb: est.lb, est_waist_in: est.inch }) });
+    const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
+    sheetUI(`Saved to your sheet at ${clock(new Date())}.`);
+  } catch (e) { sheetUI(e.message === 'wrong passphrase' ? 'The sheet said the passphrase is wrong.' : 'Could not save to the sheet. Your settings are still kept in this browser.'); }
+}
+function queueSheetSave() { if (!sheet) return; clearTimeout(sheetTimer); sheetUI('Changes not saved yet…'); sheetTimer = setTimeout(sheetSave, 2500); }
+$('sheet-form').addEventListener('submit', async (e) => {
+  e.preventDefault();
+  const url = $('sheet-url').value.trim(), key = $('sheet-key').value;
+  if (!URL_OK(url)) { sheetUI('That URL should start with https://script.google.com/macros/s/ and end with /exec.'); return; }
+  sheet = { url, key };
+  sheetUI('Checking the connection…');
+  try { await sheetGet(); } catch (err) { sheet = null; sheetUI(err.message === 'wrong passphrase' ? 'The sheet said the passphrase is wrong.' : 'Could not reach the sheet. Check the URL and that the web app allows Anyone.'); return; }
+  try { localStorage.setItem('dw-sheet', JSON.stringify(sheet)); } catch (err) {}
+  $('sheet-key').value = '';
+  await sheetLoad();
+});
+$('sheet-save').addEventListener('click', () => { clearTimeout(sheetTimer); sheetSave(); });
+$('sheet-load').addEventListener('click', () => sheetLoad());
+$('sheet-off').addEventListener('click', () => { sheet = null; try { localStorage.removeItem('dw-sheet'); } catch (e) {} sheetUI(); });
+sheetUI();
 $('mode-try').addEventListener('click', () => setMode('try'));
 $('mode-body').addEventListener('click', () => setMode('body'));
 
