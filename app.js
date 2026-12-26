@@ -906,28 +906,41 @@ function texPixels(tex) {
   const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
   const d = x.getImageData(0, 0, W, H).data, N = W * H, pix = new Float32Array(N * 3);
   for (let i = 0; i < N; i++) { pix[3 * i] = toLin(d[4 * i]); pix[3 * i + 1] = toLin(d[4 * i + 1]); pix[3 * i + 2] = toLin(d[4 * i + 2]); }
-  base = { W, H, N, pix }; palCache.set(tex, base); return base;
+  // brightness against the neighbourhood, so a thin white stripe stands apart from the blue around it whatever the shading
+  const B = 16, gw = Math.ceil(W / B), gh = Math.ceil(H / B), grid = new Float32Array(gw * gh), cnt = new Float32Array(gw * gh), rel = new Float32Array(N);
+  const lum = (i) => 0.2126 * pix[3 * i] + 0.7152 * pix[3 * i + 1] + 0.0722 * pix[3 * i + 2];
+  for (let y = 0; y < H; y++) for (let x0 = 0; x0 < W; x0++) { const gi = Math.floor(y / B) * gw + Math.floor(x0 / B); grid[gi] += lum(y * W + x0); cnt[gi]++; }
+  for (let i = 0; i < gw * gh; i++) grid[i] /= Math.max(1, cnt[i]);
+  for (let y = 0; y < H; y++) { const gy = Math.min(gh - 1.001, Math.max(0, y / B - 0.5)), y0 = Math.floor(gy), fy = gy - y0;
+    for (let x0 = 0; x0 < W; x0++) { const gx = Math.min(gw - 1.001, Math.max(0, x0 / B - 0.5)), x1 = Math.floor(gx), fx = gx - x1;
+      const m = (grid[y0 * gw + x1] * (1 - fx) + grid[y0 * gw + x1 + 1] * fx) * (1 - fy) + (grid[(y0 + 1) * gw + x1] * (1 - fx) + grid[(y0 + 1) * gw + x1 + 1] * fx) * fy;
+      rel[y * W + x0] = Math.log((lum(y * W + x0) + 1e-4) / (m + 1e-4)); } }
+  base = { W, H, N, pix, rel }; palCache.set(tex, base); return base;
 }
 function paletteOf(tex) {
   const b = texPixels(tex); if (!b) return null; if (b.pal) return b.pal;
   // k-means on a sample, in a space where light and dark of one colour stay close (chroma) but white and blue separate
-  const feat = (r, g, bl) => { const l = 0.2126 * r + 0.7152 * g + 0.0722 * bl + 1e-4; return [r / l, g / l, bl / l, Math.log(l) * 0.35]; };
-  const S = []; const step = Math.max(1, Math.floor(b.N / 30000)); for (let i = 0; i < b.N; i += step) S.push(feat(b.pix[3 * i], b.pix[3 * i + 1], b.pix[3 * i + 2]).concat([i]));
+  const feat = (r, g, bl, rl) => { const l = 0.2126 * r + 0.7152 * g + 0.0722 * bl + 1e-4; return [r / l * 0.6, g / l * 0.6, bl / l * 0.6, rl * 1.6]; };
+  const S = []; const step = Math.max(1, Math.floor(b.N / 30000)); for (let i = 0; i < b.N; i += step) S.push(feat(b.pix[3 * i], b.pix[3 * i + 1], b.pix[3 * i + 2], b.rel[i]).concat([i]));
   S.sort((p, q) => p[3] - q[3]);
-  let k = 4, C = [0.15, 0.4, 0.7, 0.93].map((q) => S[Math.floor(q * (S.length - 1))].slice(0, 4));
+  let k = 3, C = [0.04, 0.5, 0.97].map((q) => S[Math.floor(q * (S.length - 1))].slice(0, 4));
   const asg = new Int32Array(S.length);
   for (let it = 0; it < 12; it++) {
     for (let i = 0; i < S.length; i++) { let bi = 0, bd = 1e9; for (let j = 0; j < k; j++) { let dd = 0; for (let t = 0; t < 4; t++) dd += (S[i][t] - C[j][t]) ** 2; if (dd < bd) { bd = dd; bi = j; } } asg[i] = bi; }
     const sum = C.map(() => [0, 0, 0, 0, 0]); for (let i = 0; i < S.length; i++) { const z = sum[asg[i]]; for (let t = 0; t < 4; t++) z[t] += S[i][t]; z[4]++; }
     C = sum.map((z, j) => z[4] ? z.slice(0, 4).map((v) => v / z[4]) : C[j]);
   }
-  // merge colours that ended up alike, drop tiny ones
-  const groups = C.map((c, j) => ({ c, n: 0, rgb: [0, 0, 0], j }));
-  for (let i = 0; i < S.length; i++) { const g = groups[asg[i]], p = S[i][4]; g.n++; for (let t = 0; t < 3; t++) g.rgb[t] += b.pix[3 * p + t]; }
-  for (const g of groups) if (g.n) g.rgb = g.rgb.map((v) => v / g.n);
-  let list = groups.filter((g) => g.n > S.length * 0.04).sort((p, q) => q.n - p.n);
-  const kept = []; for (const g of list) { const near = kept.find((h) => { let dd = 0; for (let t = 0; t < 4; t++) dd += (g.c[t] - h.c[t]) ** 2; return dd < 0.02; }); if (near) near.n += g.n; else kept.push(g); }
-  const pal = kept.slice(0, 4).map((g) => ({ f: g.c, rgb: g.rgb, hex: toHex(g.rgb), L: 0.2126 * g.rgb[0] + 0.7152 * g.rgb[1] + 0.0722 * g.rgb[2] }));
+  // each group's colour as it looks: the lighter part of a light group (a stripe), the darker part of a dark group (a seam)
+  const groups = C.map((c) => ({ c, idx: [] })); for (let i = 0; i < S.length; i++) groups[asg[i]].idx.push(S[i][4]);
+  const L = (p) => 0.2126 * b.pix[3 * p] + 0.7152 * b.pix[3 * p + 1] + 0.0722 * b.pix[3 * p + 2];
+  for (const g of groups) { g.n = g.idx.length; if (!g.n) continue; g.idx.sort((p, q) => L(p) - L(q));
+    const part = g.c[3] > 0.45 ? g.idx.slice(g.idx.length >> 1) : g.c[3] < -0.45 ? g.idx.slice(0, Math.max(1, g.idx.length >> 1)) : g.idx;
+    g.rgb = [0, 1, 2].map((t) => part.reduce((acc, p) => acc + b.pix[3 * p + t], 0) / part.length); g.hex = toHex(g.rgb); }
+  // colours that look alike on screen become one swatch; tiny ones are dropped
+  const kept = [], d255 = (x, y) => Math.hypot(...[1, 3, 5].map((k) => parseInt(x.slice(k, k + 2), 16) - parseInt(y.slice(k, k + 2), 16)));
+  for (const g of groups.filter((q) => q.n > S.length * 0.02).sort((p, q) => q.n - p.n)) {
+    const near = kept.find((h) => d255(h.hex, g.hex) < 30); if (near) { near.fs.push(g.c); near.n += g.n; } else kept.push({ fs: [g.c], n: g.n, rgb: g.rgb, hex: g.hex }); }
+  const pal = kept.slice(0, 4).map((g) => ({ fs: g.fs, rgb: g.rgb, hex: g.hex, L: 0.2126 * g.rgb[0] + 0.7152 * g.rgb[1] + 0.0722 * g.rgb[2] }));
   b.pal = pal; b.feat = feat; return pal;
 }
 function recolorTexture(tex, pal, colors) {
@@ -936,8 +949,8 @@ function recolorTexture(tex, pal, colors) {
   const c = document.createElement('canvas'); c.width = b.W; c.height = b.H; const x = c.getContext('2d'); const out = x.createImageData(b.W, b.H), o = out.data;
   const w = new Float32Array(pal.length);
   for (let i = 0; i < b.N; i++) {
-    const r = b.pix[3 * i], g = b.pix[3 * i + 1], bl = b.pix[3 * i + 2], f = feat(r, g, bl), l = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
-    let ws = 0; for (let j = 0; j < pal.length; j++) { let dd = 0; for (let t = 0; t < 4; t++) dd += (f[t] - pal[j].f[t]) ** 2; w[j] = Math.exp(-dd / 0.01); ws += w[j]; }
+    const r = b.pix[3 * i], g = b.pix[3 * i + 1], bl = b.pix[3 * i + 2], f = feat(r, g, bl, b.rel[i]), l = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    let ws = 0; for (let j = 0; j < pal.length; j++) { w[j] = 0; for (const c of pal[j].fs) { let dd = 0; for (let t = 0; t < 4; t++) dd += (f[t] - c[t]) ** 2; w[j] += Math.exp(-dd / 0.02); } ws += w[j]; }
     let R = 0, G2 = 0, B = 0; if (ws <= 1e-6) { R = r; G2 = g; B = bl; }   // a colour unlike any of the main ones (a label) stays as it is
     for (let j = 0; j < pal.length; j++) { const ww = ws > 1e-6 ? w[j] / ws : 0; if (!ww) continue; const tc = tgt[j];
       if (!tc) { R += ww * r; G2 += ww * g; B += ww * bl; continue; }
