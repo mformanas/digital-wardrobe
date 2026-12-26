@@ -83,3 +83,4 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font
 .sheetform button{margin-top:6px;justify-self:start}
 .sheeton{display:flex;flex-wrap:wrap;gap:8px}.sheeton .ghost{margin-top:8px}
 [hidden]{display:none!important}
+.sexseg{margin-bottom:10px}.sexseg button{flex:1}.basics{margin-bottom:8px}.basics .sl output{min-width:52px}

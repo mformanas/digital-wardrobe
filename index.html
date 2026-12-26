@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A personal digital wardrobe: a catalog of clothes photographed flat and cleaned into product-style images, plus a 3D try-on viewer where garments are draped on a fitted 3D body. Switch tops and bottoms, rotate the model, flip each item front to back and compare the original photo with a digitally ironed version. Looks like an online clothing store's product grid with a fitting room.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261226f">
+<link rel="stylesheet" href="style.css?v=20261226h">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
@@ -48,20 +48,25 @@
       <p class="note" id="fitnote"></p>
       </div>
       <div id="bodypanel" hidden>
-        <p class="lede">Make each part wider or narrower to match how you look. The model updates as you drag.</p>
+        <p class="lede">Set your height, weight, waist and body type, then fine-tune each part. The model updates as you drag.</p>
+        <h2>Body</h2>
+        <div class="seg sexseg" role="group" aria-label="Body type">
+          <button id="sex-male" class="on" aria-pressed="true">Male</button><button id="sex-female" aria-pressed="false">Female</button>
+        </div>
+        <div class="sliders basics">
+          <div class="sl"><label for="bs-height">Height</label><input type="range" id="bs-height" min="62" max="74" step="0.5" value="68"><output id="bo-height">5'8"</output><button class="rs" data-basic="height" aria-label="Reset height" title="Reset height" disabled>↺</button></div>
+          <div class="sl"><label for="bs-weight">Weight</label><input type="range" id="bs-weight" min="140" max="200" step="1" value="170"><output id="bo-weight">170 lb</output><button class="rs" data-basic="weight" aria-label="Reset weight" title="Reset weight" disabled>↺</button></div>
+          <div class="sl"><label for="bs-waist">Waist</label><input type="range" id="bs-waist" min="28" max="44" step="0.5" value="35"><output id="bo-waist">35 in</output><button class="rs" data-basic="waist" aria-label="Reset waist" title="Reset waist" disabled>↺</button></div>
+        </div>
+        <h2>Width by body part</h2>
         <div class="stats" aria-live="polite"><div><small>Height</small><b id="st-h">5'8"</b></div><div><small>Est. weight</small><b id="st-w">170 lb</b></div><div><small>Est. waist</small><b id="st-waist">35 in</b></div></div>
         <div id="sliders" class="sliders"></div>
         <button id="body-reset" class="ghost">Reset all to my scan</button>
         <div class="sheetbox">
           <h2>Google Sheet</h2>
-          <p class="note" id="sheet-status" aria-live="polite">Not connected. Settings are kept in this browser only.</p>
-          <form id="sheet-form" class="sheetform">
-            <label for="sheet-key">Passphrase (6+ characters). You type it once in each browser; the first one ever used locks the sheet.</label>
-            <input id="sheet-key" type="password" autocomplete="current-password" minlength="6" required>
-            <button type="submit" class="primary">Connect</button>
-          </form>
-          <div id="sheet-on" class="sheeton" hidden>
-            <button id="sheet-save" class="ghost">Save now</button><button id="sheet-load" class="ghost">Load from sheet</button><button id="sheet-off" class="ghost">Forget passphrase here</button>
+          <p class="note" id="sheet-status" aria-live="polite">Connecting to your Google Sheet…</p>
+          <div id="sheet-on" class="sheeton">
+            <button id="sheet-save" class="ghost">Save now</button><button id="sheet-load" class="ghost">Load from sheet</button>
           </div>
         </div>
         <p class="note">Clothes don't follow these sliders yet, so they're hidden here. The weight and waist figures are estimates from the model's volume.</p>
@@ -107,6 +112,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=20261226f"></script>
+<script type="module" src="app.js?v=20261226h"></script>
 </body>
 </html>

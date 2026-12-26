@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226f';
+const V = '20261226h';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -80,8 +80,30 @@ $('showbody').addEventListener('change', (e) => { if (body) body.visible = e.tar
 /* ---------- body sliders ---------- */
 let morphBody = null, morphMesh = null, morphInfo = null, mode = 'try';
 let widths = {}, est = {};
+const BODY0 = { sex: 'male', height_in: 68, weight_lb: 170 };
+let body0 = { ...BODY0 };
+try { body0 = { ...BODY0, ...JSON.parse(localStorage.getItem('dw-body') || '{}') }; } catch (e) {}
+const saveBody = () => { try { localStorage.setItem('dw-body', JSON.stringify(body0)); } catch (e) {} };
 try { widths = JSON.parse(localStorage.getItem('dw-widths') || '{}'); } catch (e) {}
 const saveWidths = () => { try { localStorage.setItem('dw-widths', JSON.stringify(widths)); } catch (e) {} };
+const ftin = (inch) => { const f = Math.floor(inch / 12), i = Math.round((inch - f * 12) * 2) / 2; return `${f}'${i}"`; };
+function globalInfluences() {
+  const g = morphInfo.global_targets || {};
+  const dh = body0.height_in * 2.54 - morphInfo.base.height_cm;
+  const dm = body0.weight_lb / 2.20462 - morphInfo.base.mass_kg;
+  const out = {};
+  if (g.height_taller) { out.height_taller = Math.max(dh, 0) / g.height_taller.height_cm; out.height_shorter = Math.max(-dh, 0) / -g.height_shorter.height_cm; }
+  if (g.weight_heavier) { out.weight_heavier = Math.max(dm, 0) / g.weight_heavier.mass_kg; out.weight_lighter = Math.max(-dm, 0) / -g.weight_lighter.mass_kg; }
+  if (g.female) out.female = body0.sex === 'female' ? 1 : 0;
+  return out;
+}
+function waistWithout() {   // estimated waist (cm) from everything except the waist part slider
+  let w = morphInfo.base.waist_cm;
+  const gi = globalInfluences(), g = morphInfo.global_targets || {};
+  for (const [k, v] of Object.entries(gi)) w += v * g[k].waist_cm;
+  for (const p of morphInfo.parts) if (p.id !== 'waist') { const v = (widths[p.id] || 0) / 100; w += Math.max(v, 0) * p.wider.waist_cm + Math.max(-v, 0) * p.narrower.waist_cm; }
+  return w;
+}
 function applyWidths() {
   if (!morphMesh || !morphInfo) return;
   const dict = morphMesh.morphTargetDictionary, inf = morphMesh.morphTargetInfluences;
@@ -93,10 +115,51 @@ function applyWidths() {
     kg += w * p.wider.mass_kg + n * p.narrower.mass_kg;
     waist += w * p.wider.waist_cm + n * p.narrower.waist_cm;
   }
+  const gi = globalInfluences(), g = morphInfo.global_targets || {};
+  for (const [k, v] of Object.entries(gi)) { if (dict[k] !== undefined) inf[dict[k]] = v; kg += v * g[k].mass_kg; waist += v * g[k].waist_cm; }
   est = { lb: Math.round(kg * 2.20462), inch: Math.round(waist / 2.54 * 10) / 10 };
+  $('st-h').textContent = ftin(body0.height_in);
   $('st-w').textContent = `${est.lb} lb`;
   $('st-waist').textContent = `${Math.round(est.inch)} in`;
+  renderBasics();
 }
+function renderBasics() {
+  $('bs-height').value = body0.height_in; $('bo-height').textContent = ftin(body0.height_in);
+  $('bs-weight').value = body0.weight_lb; $('bo-weight').textContent = `${body0.weight_lb} lb`;
+  const wp = morphInfo.parts.find((p) => p.id === 'waist'), base = waistWithout();
+  $('bs-waist').min = Math.ceil((base + wp.narrower.waist_cm) / 2.54 * 2) / 2;
+  $('bs-waist').max = Math.floor((base + wp.wider.waist_cm) / 2.54 * 2) / 2;
+  if (document.activeElement !== $('bs-waist')) $('bs-waist').value = Math.round(est.inch * 2) / 2;
+  $('bo-waist').textContent = `${Math.round(est.inch * 2) / 2} in`;
+  document.querySelector('[data-basic="height"]').disabled = body0.height_in === BODY0.height_in;
+  document.querySelector('[data-basic="weight"]').disabled = body0.weight_lb === BODY0.weight_lb;
+  document.querySelector('[data-basic="waist"]').disabled = !widths.waist;
+  const fem = body0.sex === 'female';
+  $('sex-male').classList.toggle('on', !fem); $('sex-female').classList.toggle('on', fem);
+  $('sex-male').setAttribute('aria-pressed', String(!fem)); $('sex-female').setAttribute('aria-pressed', String(fem));
+}
+function bodyChanged() { saveBody(); saveWidths(); applyWidths(); queueSheetSave(); }
+$('bs-height').addEventListener('input', (e) => { body0.height_in = +e.target.value; bodyChanged(); });
+$('bs-weight').addEventListener('input', (e) => { body0.weight_lb = +e.target.value; bodyChanged(); });
+$('bs-waist').addEventListener('input', (e) => {
+  if (!morphInfo) return;
+  const need = +e.target.value * 2.54 - waistWithout();
+  const wp = morphInfo.parts.find((p) => p.id === 'waist');
+  const v = need >= 0 ? need / wp.wider.waist_cm : need / wp.narrower.waist_cm * -1;
+  widths.waist = Math.max(-100, Math.min(100, Math.round(v * 100)));
+  if (!widths.waist) delete widths.waist;
+  const sl = $('sl-waist'); if (sl) { sl.value = widths.waist || 0; $('out-waist').textContent = fmt(widths.waist || 0); document.querySelector('[data-reset="waist"]').disabled = !widths.waist; }
+  bodyChanged();
+});
+document.querySelector('.basics').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-basic]'); if (!b) return;
+  if (b.dataset.basic === 'height') body0.height_in = BODY0.height_in;
+  if (b.dataset.basic === 'weight') body0.weight_lb = BODY0.weight_lb;
+  if (b.dataset.basic === 'waist') { delete widths.waist; renderSliders(); }
+  bodyChanged();
+});
+$('sex-male').addEventListener('click', () => { body0.sex = 'male'; bodyChanged(); });
+$('sex-female').addEventListener('click', () => { body0.sex = 'female'; bodyChanged(); });
 function renderSliders() {
   $('sliders').innerHTML = morphInfo.parts.map((p) => `<div class="sl">
     <label for="sl-${esc(p.id)}">${esc(p.label)}</label>
@@ -119,7 +182,7 @@ $('sliders').addEventListener('dblclick', (e) => {
   const t = e.target.closest('input[data-part]'); if (!t) return;
   t.value = 0; t.dispatchEvent(new Event('input', { bubbles: true }));
 });
-$('body-reset').addEventListener('click', () => { widths = {}; saveWidths(); renderSliders(); applyWidths(); queueSheetSave(); });
+$('body-reset').addEventListener('click', () => { widths = {}; body0 = { ...BODY0 }; saveBody(); saveWidths(); renderSliders(); applyWidths(); queueSheetSave(); });
 async function setMode(m) {
   mode = m; try { localStorage.setItem('dw-mode', m); } catch (e) {}
   const isBody = m === 'body';
@@ -133,7 +196,7 @@ async function setMode(m) {
     try {
       [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(bust(data.bodyMorphInfo)).then((r) => r.json())]);
       morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
-      scene.add(morphBody); renderSliders(); applyWidths(); if (sheetKey && !sheet) sheetConnect(sheetKey); else if (sheet) sheetLoad();
+      scene.add(morphBody); renderSliders(); applyWidths(); sheetLoad();
       $('loading').hidden = true;
     } catch (e) { $('loading').textContent = 'Could not load the adjustable body.'; return; }
   }
@@ -141,66 +204,41 @@ async function setMode(m) {
 }
 
 /* ---------- Google Sheet sync ---------- */
-// The sheet's web app address is in data/wardrobe.json (sheetUrl). The passphrase is typed once per browser.
-let sheet = null, sheetTimer = null, sheetKey = null;
-try { sheetKey = localStorage.getItem('dw-sheet-key'); localStorage.removeItem('dw-sheet'); } catch (e) {}
+// The sheet's web app address is in data/wardrobe.json (sheetUrl); the page loads and saves on its own.
+let sheetTimer = null, sheetReady = false;
+try { localStorage.removeItem('dw-sheet'); localStorage.removeItem('dw-sheet-key'); } catch (e) {}
 const URL_OK = (u) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u || '');
+const sheetUrl = () => (data && URL_OK(data.sheetUrl) ? data.sheetUrl : null);
 const clock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-function sheetUI(msg) {
-  $('sheet-form').hidden = !!sheet; $('sheet-on').hidden = !sheet;
-  $('sheet-status').textContent = msg || (sheet ? 'Connected. Changes save to your Google Sheet automatically.' : 'Type your passphrase once to save changes to your Google Sheet automatically.');
-}
-async function sheetGet(url, key) {
-  const r = await fetch(`${url}?key=${encodeURIComponent(key)}&profile=default`);
-  const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error'); return j;
-}
-const sheetErr = (e) => (e.message === 'wrong passphrase' ? 'The sheet said that passphrase is wrong.' : 'Could not reach the sheet. Your settings are still kept in this browser.');
+const sheetMsg = (m) => { $('sheet-status').textContent = m; };
 async function sheetLoad() {
-  if (!sheet) return;
-  sheetUI('Loading your settings from the sheet…');
+  const url = sheetUrl(); if (!url) { sheetMsg('Settings are kept in this browser only.'); return; }
+  sheetMsg('Loading your settings from the sheet…');
   try {
-    const j = await sheetGet(sheet.url, sheet.key);
+    const j = await (await fetch(`${url}?profile=default`)).json();
+    if (!j.ok) throw new Error(j.error || 'error');
+    sheetReady = true;
     if (j.widths) {
       widths = {}; for (const [k, v] of Object.entries(j.widths)) if (v) widths[k] = v;
-      saveWidths(); if (morphInfo) { renderSliders(); applyWidths(); }
-      sheetUI(`Connected. Loaded your settings saved at ${clock(new Date(j.saved_at))}; changes save automatically.`);
-    } else sheetUI();
-  } catch (e) { sheetUI(sheetErr(e)); }
+      if (j.body) body0 = { ...BODY0, ...Object.fromEntries(Object.entries(j.body).filter(([, v]) => v !== '' && v != null)) };
+      saveBody(); saveWidths(); if (morphInfo) { renderSliders(); applyWidths(); }
+      sheetMsg(`Loaded from your Google Sheet (saved ${clock(new Date(j.saved_at))}). Changes save automatically.`);
+    } else sheetMsg('Connected to your Google Sheet. Changes save automatically.');
+  } catch (e) { sheetMsg('Could not reach your Google Sheet. Settings are kept in this browser for now.'); }
 }
 async function sheetSave() {
-  if (!sheet) return;
-  sheetUI('Saving…');
+  const url = sheetUrl(); if (!url) return;
+  sheetMsg('Saving…');
   try {
-    const r = await fetch(sheet.url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify({ key: sheet.key, profile: 'default', widths, est_weight_lb: est.lb, est_waist_in: est.inch }) });
+    const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify({ profile: 'default', widths, body_type: body0.sex, height_in: body0.height_in, weight_lb: body0.weight_lb, est_weight_lb: est.lb, est_waist_in: est.inch }) });
     const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
-    sheetUI(`Saved to your sheet at ${clock(new Date())}.`);
-  } catch (e) { sheetUI(sheetErr(e)); }
+    sheetMsg(`Saved to your Google Sheet at ${clock(new Date())}.`);
+  } catch (e) { sheetMsg('Could not save to your Google Sheet. Settings are kept in this browser for now.'); }
 }
-function queueSheetSave() { if (!sheet) return; clearTimeout(sheetTimer); sheetUI('Changes not saved yet…'); sheetTimer = setTimeout(sheetSave, 2500); }
-async function sheetConnect(key, fromForm) {
-  const url = data && data.sheetUrl;
-  if (!URL_OK(url)) { sheetUI('The sheet address is missing from the page.'); return; }
-  sheetUI('Connecting to your sheet…');
-  try { await sheetGet(url, key); } catch (e) {
-    if (e.message === 'wrong passphrase') { sheetKey = null; try { localStorage.removeItem('dw-sheet-key'); } catch (x) {} }
-    sheetUI(sheetErr(e)); return;
-  }
-  sheet = { url, key }; sheetKey = key;
-  try { localStorage.setItem('dw-sheet-key', key); } catch (x) {}
-  if (fromForm) $('sheet-key').value = '';
-  await sheetLoad();
-}
-$('sheet-form').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const key = $('sheet-key').value;
-  if (key.length < 6) { sheetUI('Use a passphrase of at least 6 characters.'); return; }
-  sheetConnect(key, true);
-});
+function queueSheetSave() { if (!sheetUrl()) return; clearTimeout(sheetTimer); sheetMsg('Saving shortly…'); sheetTimer = setTimeout(sheetSave, 2000); }
 $('sheet-save').addEventListener('click', () => { clearTimeout(sheetTimer); sheetSave(); });
 $('sheet-load').addEventListener('click', () => sheetLoad());
-$('sheet-off').addEventListener('click', () => { sheet = null; sheetKey = null; try { localStorage.removeItem('dw-sheet-key'); } catch (e) {} sheetUI(); });
-sheetUI();
 $('mode-try').addEventListener('click', () => setMode('try'));
 $('mode-body').addEventListener('click', () => setMode('body'));
 

@@ -1,44 +1,29 @@
 /**
  * Digital wardrobe: saves the body-width slider settings to this Google Sheet.
  *
- * Setup (once): open the sheet, Extensions > Apps Script, replace the code with this file and save,
- * then Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone.
- * Paste the web app URL (ends in /exec) into "Google Sheet" on the wardrobe page and choose a passphrase there.
- *
- * Passphrase: the first passphrase the page sends is stored in this script's properties and locks the sheet;
- * after that only that passphrase can read or write rows. To change it, open Project Settings >
- * Script properties in this editor and delete the WARDROBE_KEY property, then connect again from the page.
- * The page is public, so the passphrase is never stored in the repo, only here and in your own browser.
+ * Deployed as a web app (Execute as: Me, Who has access: Anyone). The wardrobe page has this web app's
+ * address built in, so it loads and saves on its own. There is no passphrase for now (single user), so
+ * anyone who has the address could read or change these rows.
  */
 const PARTS = ['neck', 'shoulders', 'chest', 'waist', 'hips', 'upperarms', 'forearms', 'thighs', 'calves'];
-const HEADER = ['saved_at', 'profile'].concat(PARTS, ['est_weight_lb', 'est_waist_in']);
+const BODY = ['body_type', 'height_in', 'weight_lb'];
+const HEADER = ['saved_at', 'profile'].concat(PARTS, ['est_weight_lb', 'est_waist_in'], BODY);
 
 function sheet_() {
   const sh = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
-  if (sh.getLastRow() === 0) sh.appendRow(HEADER);
+  if (sh.getLastRow() === 0) { sh.appendRow(HEADER); return sh; }
+  // add any new columns to the header row
+  const h = sh.getRange(1, 1, 1, Math.max(1, sh.getLastColumn())).getValues()[0];
+  const missing = HEADER.filter((c) => h.indexOf(c) < 0);
+  if (missing.length) sh.getRange(1, h.length + 1, 1, missing.length).setValues([missing]);
   return sh;
 }
 function out_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
-// First passphrase received becomes the lock (stored in Script Properties, not in code).
-function okKey_(k) {
-  k = String(k || '');
-  if (k.length < 6) return false;
-  const props = PropertiesService.getScriptProperties();
-  const lock = LockService.getScriptLock();
-  lock.waitLock(10000);
-  try {
-    const saved = props.getProperty('WARDROBE_KEY');
-    if (!saved) { props.setProperty('WARDROBE_KEY', k); return true; }
-    return saved === k;
-  } finally { lock.releaseLock(); }
-}
-
 // Read the newest saved settings for a profile.
 function doGet(e) {
   const p = (e && e.parameter) || {};
-  if (!okKey_(p.key)) return out_({ ok: false, error: 'wrong passphrase' });
   const profile = p.profile || 'default';
   const sh = sheet_();
   const v = sh.getDataRange().getValues();
@@ -47,7 +32,9 @@ function doGet(e) {
     if (String(v[i][h.indexOf('profile')]) === profile) {
       const widths = {};
       PARTS.forEach((part) => { widths[part] = Number(v[i][h.indexOf(part)]) || 0; });
-      return out_({ ok: true, saved_at: v[i][h.indexOf('saved_at')], widths: widths });
+      const body = {};
+      BODY.forEach((c) => { if (h.indexOf(c) >= 0 && v[i][h.indexOf(c)] !== '') body[c === 'body_type' ? 'sex' : c] = c === 'body_type' ? String(v[i][h.indexOf(c)]) : Number(v[i][h.indexOf(c)]); });
+      return out_({ ok: true, saved_at: v[i][h.indexOf('saved_at')], widths: widths, body: body });
     }
   }
   return out_({ ok: true, widths: null });
@@ -57,7 +44,6 @@ function doGet(e) {
 function doPost(e) {
   let b;
   try { b = JSON.parse(e.postData.contents); } catch (err) { return out_({ ok: false, error: 'bad request' }); }
-  if (!okKey_(b.key)) return out_({ ok: false, error: 'wrong passphrase' });
   const lock = LockService.getScriptLock();
   lock.waitLock(10000);
   try {
@@ -69,6 +55,9 @@ function doPost(e) {
       if (c === 'profile') return String(b.profile || 'default').slice(0, 40);
       if (c === 'est_weight_lb') return Number(b.est_weight_lb) || '';
       if (c === 'est_waist_in') return Number(b.est_waist_in) || '';
+      if (c === 'body_type') return b.body_type === 'female' ? 'female' : 'male';
+      if (c === 'height_in') return Math.max(48, Math.min(90, Number(b.height_in) || 68));
+      if (c === 'weight_lb') return Math.max(60, Math.min(400, Number(b.weight_lb) || 170));
       if (PARTS.indexOf(c) >= 0) return Math.max(-100, Math.min(100, Math.round(Number(w[c]) || 0)));
       return '';
     });

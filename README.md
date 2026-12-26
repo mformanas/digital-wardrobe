@@ -23,5 +23,5 @@ Status: all five pieces are in 3D. Jeans and both tees are first versions; hoodi
 
 The "Adjust my body" sliders save to a Google Sheet through a small Apps Script web app
 (`sheets/body_settings.gs`). The web app address is in `data/wardrobe.json` (`sheetUrl`), so the page
-connects by itself. The passphrase is typed once per browser and kept there; the first passphrase ever used
-locks the sheet (it is stored in the script's properties, never in this repo).
+connects, loads and saves by itself. There is no passphrase for now, so anyone with the address could
+read or change the saved rows. Saved per row: part widths, body type, height, weight and estimates.
