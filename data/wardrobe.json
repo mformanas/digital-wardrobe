@@ -55,7 +55,9 @@
     "friction": 0.55
    },
    "sleeve": "long",
-   "normal": 0.12
+   "normal": 0.12,
+   "catalog": "hanger",
+   "catalogModel": "assets/models/hoodie_hanger.glb"
   },
   {
    "id": "jacket",
