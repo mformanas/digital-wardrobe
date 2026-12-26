@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226r';
+const V = '20261226s';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -120,31 +120,38 @@ async function skinModel(root, skinUrl, rigUrl, opt = {}) {
   const [rig, buf, fbuf] = await Promise.all([rigFor(rigUrl), fetch(bust(skinUrl)).then((r) => r.arrayBuffer()),
     opt.fitUrl ? fetch(bust(opt.fitUrl)).then((r) => { if (!r.ok) throw new Error('fit file'); return r.arrayBuffer(); }) : null]);
   if (root.userData.skinned) return root.userData.skinned;
-  let mesh = null; root.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
-  const g = mesh.geometry, n = g.attributes.position.count, b = new Uint8Array(buf);
-  if (b.length !== n * 8) throw new Error('skin size');
-  g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Uint16Array.from(b.subarray(0, n * 4)), 4));
-  g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Float32Array.from(b.subarray(n * 4), (x) => x / 255), 4));
-  let fitNames = null;
-  if (fbuf) fitNames = addFitTargets(g, n, fbuf, opt.v1);
-  const sm = new THREE.SkinnedMesh(g, mesh.material);
-  if (fitNames) { sm.morphTargetDictionary = Object.fromEntries(fitNames.map((k, i) => [k, i])); sm.morphTargetInfluences.fill(0); sm.morphTargetInfluences[0] = 1; root.userData.fit = true; }
-  sm.name = mesh.name; sm.castShadow = mesh.castShadow; sm.receiveShadow = mesh.receiveShadow; sm.frustumCulled = false;
-  sm.position.copy(mesh.position); sm.quaternion.copy(mesh.quaternion); sm.scale.copy(mesh.scale);
-  if (mesh.morphTargetDictionary) { sm.morphTargetDictionary = { ...mesh.morphTargetDictionary }; sm.morphTargetInfluences = mesh.morphTargetInfluences.slice(); }
-  sm.bind(rig.skeleton, new THREE.Matrix4());
-  mesh.parent.add(sm); mesh.parent.remove(mesh);
-  root.userData.skinned = sm; renderPoses();
-  return sm;
+  // every mesh of the garment (for example the tee and its collar band); the files hold them one after the other
+  const meshes = []; root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const counts = meshes.map((m) => m.geometry.attributes.position.count), N = counts.reduce((a, c) => a + c, 0);
+  const b = new Uint8Array(buf);
+  if (b.length !== N * 8) throw new Error('skin size');
+  if (fbuf && fbuf.byteLength !== N * 20) throw new Error('fit size');
+  const out = []; let off = 0;
+  meshes.forEach((mesh, mi) => {
+    const g = mesh.geometry, n = counts[mi];
+    g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Uint16Array.from(b.subarray(off * 4, (off + n) * 4)), 4));
+    g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Float32Array.from(b.subarray(N * 4 + off * 4, N * 4 + (off + n) * 4), (x) => x / 255), 4));
+    let fitNames = null;
+    if (fbuf) fitNames = addFitTargets(g, n, fbuf, opt.v1, N, off);
+    const sm = new THREE.SkinnedMesh(g, mesh.material);
+    if (fitNames) { sm.morphTargetDictionary = Object.fromEntries(fitNames.map((k, i) => [k, i])); sm.morphTargetInfluences.fill(0); sm.morphTargetInfluences[0] = 1; root.userData.fit = true; }
+    sm.name = mesh.name; sm.castShadow = mesh.castShadow; sm.receiveShadow = mesh.receiveShadow; sm.frustumCulled = false;
+    sm.position.copy(mesh.position); sm.quaternion.copy(mesh.quaternion); sm.scale.copy(mesh.scale);
+    if (!fitNames && mesh.morphTargetDictionary) { sm.morphTargetDictionary = { ...mesh.morphTargetDictionary }; sm.morphTargetInfluences = mesh.morphTargetInfluences.slice(); }
+    sm.bind(rig.skeleton, new THREE.Matrix4());
+    mesh.parent.add(sm); mesh.parent.remove(mesh); out.push(sm); off += n;
+  });
+  root.userData.skinned = out[0]; root.userData.skinnedAll = out; renderPoses();
+  return out[0];
 }
 
 // Garments are draped on the first body (v1). To follow the adjustable body, each garment vertex is moved by the
 // difference between v1 and body v2 at its nearest body points, plus each body slider's own change there.
 // The file holds, per garment vertex, 4 v1 vertex indices, the 4 matching body-v2 vertex indices, then 4 weights (0-255).
-function addFitTargets(g, n, buf, v1root) {
+function addFitTargets(g, n, buf, v1root, N = n, off = 0) {
   let v1 = null; v1root.traverse((o) => { if (o.isMesh && !v1) v1 = o; });
   const P1 = v1.geometry.attributes.position, bg = morphMesh.geometry, P2 = bg.attributes.position;
-  const a = new Uint16Array(buf, 0, n * 4), b = new Uint16Array(buf.slice(n * 8, n * 16)), w = new Uint8Array(buf, n * 16, n * 4);
+  const a = new Uint16Array(buf.slice(off * 8, (off + n) * 8)), b = new Uint16Array(buf.slice(N * 8 + off * 8, N * 8 + (off + n) * 8)), w = new Uint8Array(buf, N * 16 + off * 4, n * 4);
   const names = Object.entries(morphMesh.morphTargetDictionary).sort((x, y) => x[1] - y[1]).map(([k]) => k);
   const base = new Float32Array(n * 3), targets = names.map(() => new Float32Array(n * 3));
   const D = names.map((k) => bg.morphAttributes.position[morphMesh.morphTargetDictionary[k]]);
@@ -236,9 +243,9 @@ function applyWidths() {
     for (const [k, i] of Object.entries(dict)) { rig.shift[k] = inf[i]; if (rig.r.shift[k]) ground += inf[i] * rig.r.shift[k][fi][1]; }
     updateRig(rig); morphBody.position.y = -ground;
     for (const s of ['top', 'bottom']) {
-      const gm = worn[s]; const sk = gm && gm.userData.fit && gm.userData.skinned; if (!sk) continue;
+      const gm = worn[s]; if (!gm || !gm.userData.fit || !gm.userData.skinnedAll) continue;
       gm.position.y = -ground;
-      for (const [k, i] of Object.entries(dict)) { const j = sk.morphTargetDictionary[k]; if (j !== undefined) sk.morphTargetInfluences[j] = inf[i]; }
+      for (const sk of gm.userData.skinnedAll) for (const [k, i] of Object.entries(dict)) { const j = sk.morphTargetDictionary[k]; if (j !== undefined) sk.morphTargetInfluences[j] = inf[i]; }
     }
   }
   est = { lb: Math.round(kg * 2.20462), inch: Math.round(waist / 2.54 * 10) / 10 };
