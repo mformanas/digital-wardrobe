@@ -789,7 +789,8 @@ function stepDrapes(dt) {
   drapeEngine.then((drape) => drape.step(Math.min(dt, 1 / 30))).finally(() => { drapeBusy = false;
     // if a cloth ever flies apart (it can on the first step after a big pose change), start it again from the body
     if (++strayCount % 5 === 0) for (const d of drapes) { if (!d.mesh.visible) continue; const far = d.strayed(); window.dwStray = far;
-      if (!(far < 0.18)) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
+      const G = d.item ? gset(d.item.id) : { size: 0, len: 0 };   // a bigger or longer garment sits further from its fitted shape
+      if (!(far < 0.3 + 0.06 * Math.abs(G.size) + 0.012 * Math.abs(G.len))) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
 }
 
 /* ---------- three-simplecloth on a worn garment ---------- */
