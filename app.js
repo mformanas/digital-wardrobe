@@ -18,6 +18,7 @@ let data, version = 'ironed';
 const state = { top: null, bottom: null };
 // per garment: size (-2..2 sizes), length (cm), stiffness (-2..2), colour (hex or null)
 let gfit = {}; try { gfit = JSON.parse(localStorage.getItem('dw-gfit') || '{}') || {}; } catch (e) {}
+const sizeFactor = (n) => n >= 0 ? 1 + 0.05 * n : Math.pow(0.952, -n);   // never reaches zero, however small
 const gset = (id) => (gfit[id] ||= { size: 0, len: 0, stiff: 0, colors: [] });
 const saveGfit = () => { try { localStorage.setItem('dw-gfit', JSON.stringify(gfit)); } catch (e) {} };
 try { Object.assign(state, JSON.parse(localStorage.getItem('dw-outfit') || '{}')); } catch (e) {}
@@ -611,6 +612,11 @@ async function nedoOn(m, it) {
     const yTop = neckY - 0.25, yBot = yTop - 0.38, bins = new Map(), bin = (y) => Math.floor(y / 0.02);
     for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; const b = bin(y), ax = Math.abs(bp.getX(i)); if (!(bins.get(b) <= ax)) bins.set(b, ax); }
     for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; if (Math.abs(bp.getX(i)) < bins.get(bin(y)) + 0.03) pinW.add(weld[i]); }
+    // and a sparse net of points over the hips and thighs, one every 5 cm, follows the legs: a knee swinging forward can then
+    // never push through the front of the leg. Between them, and all of the lower leg, the denim moves freely
+    const cell = new Set(), yNet = neckY - 0.5;
+    for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yNet || y > neckY - 0.04) continue;
+      const key = `${Math.floor(bp.getX(i) / 0.05)},${Math.floor(y / 0.05)},${Math.floor(bp.getZ(i) / 0.05)}`; if (cell.has(key)) continue; cell.add(key); pinW.add(weld[i]); }
   }
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
   window.dwPins = pins.length;
@@ -678,14 +684,17 @@ async function nedoOn(m, it) {
   const fabric = it.slot === 'bottom' ? { density: 0.36, stretchStiffness: 22, areaStiffness: 34, bendStiffness: 5e-3, friction: 0.65 }   // denim: heavier and stiffer
     : { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 };   // cotton jersey
   const fabric0 = { ...fabric }, G = gset(it.id);
-  const applyStiff = () => { const k = Math.pow(2, 0.5 * G.stiff);   // half to twice the stiffness: the range the cloth stays stable in
+  const applyStiff = () => { const k = Math.pow(1.4142, G.stiff);
+    // stiffer cloth needs more solver passes to stay in one piece: give it more as it gets stiffer
+    const kmax = Math.max(k, ...drapes.filter((d) => d.item && d.item !== it).map((d) => Math.pow(1.4142, gset(d.item.id).stiff)));
+    drape.params.iterations = Math.round(Math.min(30, 5 * Math.max(1, Math.sqrt(kmax))));
     fabric.stretchStiffness = fabric0.stretchStiffness * k; fabric.areaStiffness = fabric0.areaStiffness * k; fabric.bendStiffness = fabric0.bendStiffness * k * k; };
   applyStiff();
   let cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006, material: fabric });
   let shapeKey = '';   // which body shape the cloth's rest shape was made for
   mesh.userData.slot = it.slot;
   mesh.material = mesh.material.clone();
-  if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.04, 0.04); mesh.material.roughness = 0.92;
+  if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.02, 0.02); mesh.material.roughness = 0.92;
     for (const t of [mesh.material.map, mesh.material.normalMap]) if (t) { t.anisotropy = 8; t.needsUpdate = true; } }   // pinstripes stay crisp at an angle
   else { mesh.material.polygonOffset = true; mesh.material.polygonOffsetFactor = -1.5; mesh.material.polygonOffsetUnits = -6; }   // the tee wins where it meets the jeans' waistband
   // near the neckline the cloth eases into the shape the collar band follows: full at the neck edge, fading out over 1.5 cm,
@@ -729,7 +738,7 @@ async function nedoOn(m, it) {
     if (saved) for (let k = 0; k < inf.length; k++) inf[k] = saved[k];
     const R = new Float32Array(n * 3); for (let k = 0; k < n * 3; k++) R[k] = rest[k] + (A[k] - Bs[k]);
     { // size and length: the cloth's own shape grows or shrinks; the body-hugging waist or neckline stays where it is
-      const sz = 1 + 0.05 * G.size, ln = sz * (1 + G.len / 100 / garmentLen); let cx = 0, cz = 0, top = -1e9;
+      const sz = sizeFactor(G.size), ln = sz * Math.max(0.15, 1 + G.len / 100 / garmentLen); let cx = 0, cz = 0, top = -1e9;
       for (let i = 0; i < n; i++) { cx += R[3 * i]; cz += R[3 * i + 2]; top = Math.max(top, R[3 * i + 1]); } cx /= n; cz /= n;
       if (sz !== 1 || ln !== 1) for (let i = 0; i < n; i++) { R[3 * i] = cx + (R[3 * i] - cx) * sz; R[3 * i + 1] = top + (R[3 * i + 1] - top) * ln; R[3 * i + 2] = cz + (R[3 * i + 2] - cz) * sz; }
       // a smaller or shorter garment starts already shrunk, so it never starts stretched (that throws the cloth apart)
@@ -741,7 +750,7 @@ async function nedoOn(m, it) {
     wrapWrite(cloth); rec.cloth = cloth; drape.placeColliders(); shapeKey = keyNow(); window.dwRebuilds = (window.dwRebuilds || 0) + 1;
   }
   function shrinkStart(A) {   // a smaller or shorter garment starts already shrunk, so it never starts stretched (that throws the cloth apart)
-    const sz = 1 + 0.05 * G.size, ln = sz * (1 + G.len / 100 / garmentLen); if (sz >= 1 && ln >= 1) return;
+    const sz = sizeFactor(G.size), ln = sz * Math.max(0.15, 1 + G.len / 100 / garmentLen); if (sz >= 1 && ln >= 1) return;
     let ax = 0, az = 0, atop = -1e9; for (let i = 0; i < n; i++) { ax += A[3 * i]; az += A[3 * i + 2]; atop = Math.max(atop, A[3 * i + 1]); } ax /= n; az /= n;
     const s2 = Math.min(1, sz), l2 = Math.min(1, ln);
     for (let i = 0; i < n; i++) { A[3 * i] = ax + (A[3 * i] - ax) * s2; A[3 * i + 1] = atop + (A[3 * i + 1] - atop) * l2; A[3 * i + 2] = az + (A[3 * i + 2] - az) * s2; }
@@ -798,7 +807,7 @@ function stepDrapes(dt) {
     // if a cloth ever flies apart (it can on the first step after a big pose change), start it again from the body
     if (++strayCount % 5 === 0) for (const d of drapes) { if (!d.mesh.visible) continue; const far = d.strayed(); window.dwStray = far;
       const G = d.item ? gset(d.item.id) : { size: 0, len: 0 };   // a bigger or longer garment sits further from its fitted shape
-      if (!(far < 0.3 + 0.06 * Math.abs(G.size) + 0.012 * Math.abs(G.len))) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
+      if (!(far < 0.3 + 0.08 * Math.abs(G.size) + 0.015 * Math.abs(G.len))) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
 }
 
 /* ---------- three-simplecloth on a worn garment ---------- */
@@ -934,7 +943,7 @@ function paletteOf(tex) {
   const groups = C.map((c) => ({ c, idx: [] })); for (let i = 0; i < S.length; i++) groups[asg[i]].idx.push(S[i][4]);
   const L = (p) => 0.2126 * b.pix[3 * p] + 0.7152 * b.pix[3 * p + 1] + 0.0722 * b.pix[3 * p + 2];
   for (const g of groups) { g.n = g.idx.length; if (!g.n) continue; g.idx.sort((p, q) => L(p) - L(q));
-    const part = g.c[3] > 0.45 ? g.idx.slice(g.idx.length >> 1) : g.c[3] < -0.45 ? g.idx.slice(0, Math.max(1, g.idx.length >> 1)) : g.idx;
+    const part = g.c[3] > 0.45 ? g.idx.slice(Math.floor(g.idx.length * 0.75)) : g.c[3] < -0.45 ? g.idx.slice(0, Math.max(1, g.idx.length >> 2)) : g.idx;
     g.rgb = [0, 1, 2].map((t) => part.reduce((acc, p) => acc + b.pix[3 * p + t], 0) / part.length); g.hex = toHex(g.rgb); }
   // colours that look alike on screen become one swatch; tiny ones are dropped
   const kept = [], d255 = (x, y) => Math.hypot(...[1, 3, 5].map((k) => parseInt(x.slice(k, k + 2), 16) - parseInt(y.slice(k, k + 2), 16)));
@@ -977,34 +986,45 @@ function paintGarment(slot) {
     if (mat.map && mat.map !== t0 && mat.map !== t && !made.has(mat.map)) mat.map.dispose();
     mat.map = t; mat.needsUpdate = true; }
 }
+// Size in garment sizes (each about 5% around), length in cm, stiffness in steps (each step x1.4). The sliders cover the usual
+// range and widen as you go; the box beside each takes any number.
 const FITS = [
-  { k: 'size', label: 'Size', min: -2, max: 2, step: 1, fmt: (v) => v === 0 ? 'Yours' : (v > 0 ? '+' : '−') + Math.abs(v) },
-  { k: 'len', label: 'Length', min: -8, max: 8, step: 1, fmt: (v) => v === 0 ? 'Yours' : (v > 0 ? '+' : '−') + Math.abs(v) + ' cm' },
-  { k: 'stiff', label: 'Stiffness', min: -2, max: 2, step: 0.5, fmt: (v) => v === 0 ? 'Yours' : v < 0 ? 'Softer' : 'Stiffer' },
+  { k: 'size', label: 'Size', min: -3, max: 3, step: 1, unit: '' },
+  { k: 'len', label: 'Length', min: -15, max: 15, step: 1, unit: 'cm' },
+  { k: 'stiff', label: 'Stiffness', min: -4, max: 4, step: 0.5, unit: '' },
 ];
+const colourName = (p, pal) => { const main = pal[0]; if (p === main) return 'Main colour'; return p.L > main.L ? 'Light details' : 'Dark details'; };
+function fitRange(f, v) { const w = Math.max(f.max, Math.ceil(Math.abs(v) * 1.5)); return [-w, w]; }
 function renderFit() {
   const box = $('garmentfit'); if (!box) return; let html = '';
   for (const slot of ['top', 'bottom']) { const it = data.items.find((x) => x.id === state[slot]); if (!it || it.cloth !== 'nedo') continue; const G = gset(it.id);
     html += `<div class="gfit" data-id="${it.id}" data-slot="${slot}"><h2>${it.name.replace(/[<>&]/g, '')}</h2>`;
-    for (const f of FITS) html += `<div class="sl"><label for="gf-${it.id}-${f.k}">${f.label}</label><input type="range" id="gf-${it.id}-${f.k}" data-k="${f.k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${G[f.k]}"><output>${f.fmt(G[f.k])}</output><button class="rs" data-k="${f.k}" aria-label="Reset ${f.label.toLowerCase()}" title="Reset ${f.label.toLowerCase()}" ${G[f.k] ? '' : 'disabled'}>↺</button></div>`;
+    for (const f of FITS) { const [lo, hi] = fitRange(f, G[f.k]);
+      html += `<div class="sl fitrow"><label for="gf-${it.id}-${f.k}">${f.label}</label><input type="range" id="gf-${it.id}-${f.k}" data-k="${f.k}" min="${lo}" max="${hi}" step="${f.step}" value="${G[f.k]}"><span class="num"><input type="number" data-k="${f.k}" step="${f.step}" value="${G[f.k]}" aria-label="${f.label}${f.unit ? ' in ' + f.unit : ''}">${f.unit ? `<small>${f.unit}</small>` : ''}</span><button class="rs" data-k="${f.k}" aria-label="Reset ${f.label.toLowerCase()}" title="Reset ${f.label.toLowerCase()}" ${G[f.k] ? '' : 'disabled'}>↺</button></div>`; }
     const tex = mainTexture(slot), pal = tex ? paletteOf(tex) || [] : [], cols = G.colors || [];
-    html += `<div class="sl colours"><label>Colours</label><div class="sw">${pal.map((p, j) => `<input type="color" data-k="colors" data-j="${j}" value="${cols[j] || p.hex}" aria-label="Colour ${j + 1} of ${pal.length}" title="${cols[j] ? 'Changed' : 'Original'} colour">`).join('')}</div><output>${cols.some(Boolean) ? 'Changed' : 'Original'}</output><button class="rs" data-k="colors" aria-label="Back to the original colours" title="Back to the original colours" ${cols.some(Boolean) ? '' : 'disabled'}>↺</button></div></div>`; }
+    pal.forEach((p, j) => { const nm = colourName(p, pal);
+      html += `<div class="sl colour"><label for="gf-${it.id}-c${j}">${nm}</label><input type="color" id="gf-${it.id}-c${j}" data-k="colors" data-j="${j}" value="${cols[j] || p.hex}"><output>${cols[j] ? 'Changed' : 'Original'}</output><button class="rs" data-k="colors" data-j="${j}" aria-label="Back to the original ${nm.toLowerCase()}" title="Back to the original ${nm.toLowerCase()}" ${cols[j] ? '' : 'disabled'}>↺</button></div>`; });
+    html += `</div>`; }
   box.innerHTML = html; box.hidden = !html;
 }
 function fitChanged(el, value) {
   const card = el.closest('.gfit'); const id = card.dataset.id, slot = card.dataset.slot, k = el.dataset.k, G = gset(id);
   const row = el.closest('.sl'), f = FITS.find((q) => q.k === k);
-  if (k === 'colors') { G.colors ||= []; if (value === null) G.colors = []; else G.colors[+el.dataset.j] = value; const on = G.colors.some(Boolean);
-    row.querySelector('output').textContent = on ? 'Changed' : 'Original'; row.querySelector('.rs').disabled = !on; }
-  else { G[k] = +value; row.querySelector('output').textContent = f.fmt(G[k]); row.querySelector('.rs').disabled = !G[k]; }
+  if (k === 'colors') { const j = +el.dataset.j; G.colors ||= []; G.colors[j] = value || null;
+    if (!value) { const tex = mainTexture(slot), pal = tex && paletteOf(tex); row.querySelector('input').value = pal ? pal[j].hex : '#808080'; }
+    row.querySelector('output').textContent = value ? 'Changed' : 'Original'; row.querySelector('.rs').disabled = !value; }
+  else { const v = Number(value); if (!Number.isFinite(v)) return; G[k] = v;
+    const rng = row.querySelector('input[type=range]'), num = row.querySelector('input[type=number]'), [lo, hi] = fitRange(f, v);
+    if (+rng.max < hi) { rng.min = lo; rng.max = hi; } if (el !== rng) rng.value = v; if (el !== num) num.value = v;
+    row.querySelector('.rs').disabled = !v; }
   saveGfit();
   if (k === 'stiff') { const d = worn[slot]?.userData.drape; if (d) d.setStiff(); }
   if (k === 'colors') { clearTimeout(fitChanged.t); fitChanged.t = setTimeout(() => paintGarment(slot), 150); }
   // size and length: the cloth remakes itself for the new shape a moment after the slider stops
 }
-$('garmentfit')?.addEventListener('input', (e) => { if (e.target.dataset.k) fitChanged(e.target, e.target.value); });
+$('garmentfit')?.addEventListener('input', (e) => { if (e.target.dataset.k && e.target.value !== '') fitChanged(e.target, e.target.value); });
 $('garmentfit')?.addEventListener('click', (e) => { const b = e.target.closest('.rs'); if (!b) return; const k = b.dataset.k, row = b.closest('.sl'), inp = row.querySelector('input');
-  if (k === 'colors') { fitChanged(b, null); renderFit(); } else { inp.value = 0; fitChanged(inp, 0); } });
+  if (k === 'colors') fitChanged(b, null); else { inp.value = 0; fitChanged(inp, 0); } });
 function updateNote() {
   const drafts = ['top', 'bottom'].map((s) => data.items.find((x) => x.id === state[s])).filter((x) => x && x.status3d === 'draft');
   $('fitnote').textContent = drafts.length ? `${drafts.map((d) => d.name).join(', ')}: first draft, the drape is still being fixed.` : '';
