@@ -1,15 +1,15 @@
 /**
  * Digital wardrobe: saves the body-width slider settings to this Google Sheet.
  *
- * Setup (once): open the sheet, Extensions > Apps Script, replace the code with this file,
- * change KEY below to a passphrase of your own, then Deploy > New deployment > Web app,
- * Execute as: Me, Who has access: Anyone. Copy the web app URL (ends in /exec) and paste it,
- * with the same passphrase, into "Save to Google Sheet" on the wardrobe page.
+ * Setup (once): open the sheet, Extensions > Apps Script, replace the code with this file and save,
+ * then Deploy > New deployment > Web app, Execute as: Me, Who has access: Anyone.
+ * Paste the web app URL (ends in /exec) into "Google Sheet" on the wardrobe page and choose a passphrase there.
  *
- * The page is public, so the passphrase is what stops anyone else reading or writing your rows.
- * It is never stored in the repo, only in this script and in your own browser.
+ * Passphrase: the first passphrase the page sends is stored in this script's properties and locks the sheet;
+ * after that only that passphrase can read or write rows. To change it, open Project Settings >
+ * Script properties in this editor and delete the WARDROBE_KEY property, then connect again from the page.
+ * The page is public, so the passphrase is never stored in the repo, only here and in your own browser.
  */
-const KEY = 'CHANGE-ME-TO-YOUR-OWN-PASSPHRASE';
 const PARTS = ['neck', 'shoulders', 'chest', 'waist', 'hips', 'upperarms', 'forearms', 'thighs', 'calves'];
 const HEADER = ['saved_at', 'profile'].concat(PARTS, ['est_weight_lb', 'est_waist_in']);
 
@@ -21,7 +21,19 @@ function sheet_() {
 function out_(o) {
   return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON);
 }
-function okKey_(k) { return KEY !== 'CHANGE-ME-TO-YOUR-OWN-PASSPHRASE' && String(k || '') === KEY; }
+// First passphrase received becomes the lock (stored in Script Properties, not in code).
+function okKey_(k) {
+  k = String(k || '');
+  if (k.length < 6) return false;
+  const props = PropertiesService.getScriptProperties();
+  const lock = LockService.getScriptLock();
+  lock.waitLock(10000);
+  try {
+    const saved = props.getProperty('WARDROBE_KEY');
+    if (!saved) { props.setProperty('WARDROBE_KEY', k); return true; }
+    return saved === k;
+  } finally { lock.releaseLock(); }
+}
 
 // Read the newest saved settings for a profile.
 function doGet(e) {

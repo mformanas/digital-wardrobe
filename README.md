@@ -23,6 +23,6 @@ Status: all five pieces are in 3D. Jeans and both tees are first versions; hoodi
 
 The "Adjust my body" sliders can save to a Google Sheet through a small Apps Script web app
 (`sheets/body_settings.gs`). Open the sheet, go to Extensions > Apps Script, paste the file,
-set your own passphrase in `KEY`, deploy as a web app (Execute as: Me, Who has access: Anyone),
-then paste the `/exec` URL and the passphrase into the page. Nothing secret is stored in this repo:
+save, deploy as a web app (Execute as: Me, Who has access: Anyone),
+then paste the `/exec` URL into the page and choose a passphrase there; the first passphrase used locks the sheet. Nothing secret is stored in this repo:
 the URL and passphrase live only in your browser.

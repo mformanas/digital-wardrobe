@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226c';
+const V = '20261226d';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -180,6 +180,7 @@ $('sheet-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const url = $('sheet-url').value.trim(), key = $('sheet-key').value;
   if (!URL_OK(url)) { sheetUI('That URL should start with https://script.google.com/macros/s/ and end with /exec.'); return; }
+  if (key.length < 6) { sheetUI('Use a passphrase of at least 6 characters.'); return; }
   sheet = { url, key };
   sheetUI('Checking the connection…');
   try { await sheetGet(); } catch (err) { sheet = null; sheetUI(err.message === 'wrong passphrase' ? 'The sheet said the passphrase is wrong.' : 'Could not reach the sheet. Check the URL and that the web app allows Anyone.'); return; }
