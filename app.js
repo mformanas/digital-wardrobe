@@ -36,7 +36,15 @@ camera.position.set(3.15, 1.15, 3.15);   // 45 degrees to the side by default
 const controls = new OrbitControls(camera, canvas);
 window.dwView = { camera, get controls() { return controls; } };
 controls.target.set(0, 0.84, 0); controls.enableDamping = true; controls.minDistance = 1.2; controls.maxDistance = 7;
-controls.maxPolarAngle = Math.PI * 0.95; controls.update();
+controls.maxPolarAngle = Math.PI * 0.95;
+// panning: right-drag, or Shift/Ctrl/⌘ + drag, or two fingers on a touch screen, or the arrow keys
+controls.enablePan = true; controls.screenSpacePanning = true; controls.panSpeed = 1.0; controls.keyPanSpeed = 25;
+controls.listenToKeyEvents(window);
+controls.addEventListener('change', () => {   // keep the body in reach: the view can't drift far from it
+  const t = controls.target, cx = Math.max(-0.8, Math.min(0.8, t.x)), cy = Math.max(0.0, Math.min(1.9, t.y)), cz = Math.max(-0.8, Math.min(0.8, t.z));
+  if (cx !== t.x || cy !== t.y || cz !== t.z) { const d = new THREE.Vector3(cx - t.x, cy - t.y, cz - t.z); t.add(d); camera.position.add(d); }
+});
+controls.update();
 const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-1.4, 4, 2.2); key.castShadow = true;
 // the shadow camera covers the whole platform and everything standing on it, so no shadow is cut off
 key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.5, far: 10 });
