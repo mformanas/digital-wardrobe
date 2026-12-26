@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227a';
+const V = '20261227b';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -287,7 +287,7 @@ async function attachSim(root, it, v1root) {
     const key = morphMesh.morphTargetInfluences.join(), moving = rig.t < 1 || key !== infKey;
     if (!moving && calm > 25) return;
     if (moving) calm = 0;
-    const T0 = performance.now(); tgt0.set(tgt); targets(tgt); const h = fdt / SUB; const T1 = performance.now();
+    const T0 = performance.now(); tgt0.set(tgt); targets(tgt); updCaps(); xLast.set(x); const h = fdt / SUB; const T1 = performance.now();
     for (let s = 1; s <= SUB; s++) {
       const a = s / SUB;
       for (let i = 0; i < n * 3; i += 3) { xp[i] = x[i]; xp[i + 1] = x[i + 1]; xp[i + 2] = x[i + 2];
