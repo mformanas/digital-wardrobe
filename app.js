@@ -2,13 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { WebGPURenderer, PMREMGenerator as GPUPMREMGenerator } from 'three/webgpu';
+import { WebGPURenderer, PMREMGenerator as GPUPMREMGenerator, MeshStandardNodeMaterial } from 'three/webgpu';
 // three-simplecloth by bandinopla (MIT, see vendor/three-simplecloth.LICENSE): cloth on skinned meshes, on the GPU
 import { SimpleCloth } from './vendor/three-simplecloth.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227i';
+const V = '20261227j';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -373,7 +373,10 @@ async function clothOn(m, it) {
   group.updateMatrixWorld(true);
   tee.frustumCulled = false;
   const cloth = SimpleCloth.onSkinnedMesh(tee, renderer, { collidersRoot: group, stiffness: 0.85, dampening: 0.94, colliderRadiusMultiplier: 0.95,
-    windPerSecond: new THREE.Vector3(0, 0, 0), gravityPerSecond: new THREE.Vector3(0, -9.8, 0) });
+    windPerSecond: new THREE.Vector3(0, 0, 0), gravityPerSecond: new THREE.Vector3(0, -9.8, 0),
+    // keep the fabric's own smooth shading and normal map; the library's per-face normals made the tee look blotchy
+    updateMaterial: (base, posNode) => { const mt = new MeshStandardNodeMaterial({ side: THREE.DoubleSide, map: base.map, normalMap: base.normalMap,
+      normalScale: base.normalScale, roughness: base.roughness, metalness: base.metalness, color: base.color }); mt.positionNode = posNode; return mt; } });
   const rec = { root: m, cloth, colliders: group }; m.userData.cloth = rec; cloths.push(rec);
   window.dwCloth = rec;
 }
