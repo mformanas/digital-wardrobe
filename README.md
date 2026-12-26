@@ -35,3 +35,7 @@ and `pipeline/rig_export.py` writes `data/rig_v1.json`, `data/rig_v2.json` and o
 (4 bone indices and 4 weights per vertex, one byte each). Garment weights are copied from the nearest body
 vertices and smoothed over the garment, so clothes bend with the body but keep the folds of their original drape.
 Skin tone is a colour picker on the page; it and the pose save to the Google Sheet with the other settings.
+
+Try-on uses the adjustable body too. Garments were draped on the first body, so `pipeline/garment_fit.py` records, for each
+garment vertex, its nearest body points (`*.fit.bin`); the page moves each garment by the difference between the two
+bodies there and by every body slider's change, so the clothes follow the body you set.

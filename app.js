@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226j';
+const V = '20261226k';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -112,17 +112,21 @@ function renderPoses() {
 $('poses').addEventListener('click', (e) => { const b = e.target.closest('[data-pose]'); if (!b) return; setPose(b.dataset.pose); if (morphInfo) queueSheetSave(); });
 // Turn the first mesh under root into a skinned mesh driven by rig, using weights from a small binary file
 // (4 bone indices then 4 weights per vertex, one byte each, in the GLB's vertex order).
-async function skinModel(root, skinUrl, rigUrl) {
+async function skinModel(root, skinUrl, rigUrl, opt = {}) {
   if (!skinUrl || !rigUrl) return null;
   if (root.userData.skinned) return root.userData.skinned;
-  const [rig, buf] = await Promise.all([rigFor(rigUrl), fetch(bust(skinUrl)).then((r) => r.arrayBuffer())]);
+  const [rig, buf, fbuf] = await Promise.all([rigFor(rigUrl), fetch(bust(skinUrl)).then((r) => r.arrayBuffer()),
+    opt.fitUrl ? fetch(bust(opt.fitUrl)).then((r) => { if (!r.ok) throw new Error('fit file'); return r.arrayBuffer(); }) : null]);
   if (root.userData.skinned) return root.userData.skinned;
   let mesh = null; root.traverse((o) => { if (o.isMesh && !mesh) mesh = o; });
   const g = mesh.geometry, n = g.attributes.position.count, b = new Uint8Array(buf);
   if (b.length !== n * 8) throw new Error('skin size');
   g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(Uint16Array.from(b.subarray(0, n * 4)), 4));
   g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(Float32Array.from(b.subarray(n * 4), (x) => x / 255), 4));
+  let fitNames = null;
+  if (fbuf) fitNames = addFitTargets(g, n, fbuf, opt.v1);
   const sm = new THREE.SkinnedMesh(g, mesh.material);
+  if (fitNames) { sm.morphTargetDictionary = Object.fromEntries(fitNames.map((k, i) => [k, i])); sm.morphTargetInfluences.fill(0); sm.morphTargetInfluences[0] = 1; root.userData.fit = true; }
   sm.name = mesh.name; sm.castShadow = mesh.castShadow; sm.receiveShadow = mesh.receiveShadow; sm.frustumCulled = false;
   sm.position.copy(mesh.position); sm.quaternion.copy(mesh.quaternion); sm.scale.copy(mesh.scale);
   if (mesh.morphTargetDictionary) { sm.morphTargetDictionary = { ...mesh.morphTargetDictionary }; sm.morphTargetInfluences = mesh.morphTargetInfluences.slice(); }
@@ -130,6 +134,27 @@ async function skinModel(root, skinUrl, rigUrl) {
   mesh.parent.add(sm); mesh.parent.remove(mesh);
   root.userData.skinned = sm; renderPoses();
   return sm;
+}
+
+// Garments are draped on the first body (v1). To follow the adjustable body, each garment vertex is moved by the
+// difference between v1 and body v2 at its nearest body points, plus each body slider's own change there.
+// The file holds, per garment vertex, 4 v1 vertex indices, the 4 matching body-v2 vertex indices, then 4 weights (0-255).
+function addFitTargets(g, n, buf, v1root) {
+  let v1 = null; v1root.traverse((o) => { if (o.isMesh && !v1) v1 = o; });
+  const P1 = v1.geometry.attributes.position, bg = morphMesh.geometry, P2 = bg.attributes.position;
+  const a = new Uint16Array(buf, 0, n * 4), b = new Uint16Array(buf.slice(n * 8, n * 16)), w = new Uint8Array(buf, n * 16, n * 4);
+  const names = Object.entries(morphMesh.morphTargetDictionary).sort((x, y) => x[1] - y[1]).map(([k]) => k);
+  const base = new Float32Array(n * 3), targets = names.map(() => new Float32Array(n * 3));
+  const D = names.map((k) => bg.morphAttributes.position[morphMesh.morphTargetDictionary[k]]);
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) {
+    const wt = w[i * 4 + k] / 255; if (!wt) continue;
+    const ia = a[i * 4 + k], ib = b[i * 4 + k];
+    base[i * 3] += wt * (P2.getX(ib) - P1.getX(ia)); base[i * 3 + 1] += wt * (P2.getY(ib) - P1.getY(ia)); base[i * 3 + 2] += wt * (P2.getZ(ib) - P1.getZ(ia));
+    for (let t = 0; t < D.length; t++) { const d = D[t], T = targets[t]; T[i * 3] += wt * d.getX(ib); T[i * 3 + 1] += wt * d.getY(ib); T[i * 3 + 2] += wt * d.getZ(ib); }
+  }
+  g.morphTargetsRelative = true;
+  g.morphAttributes.position = [base, ...targets].map((x) => new THREE.Float32BufferAttribute(x, 3));
+  return ['fit_base', ...names];
 }
 
 async function wear(slot) {
@@ -140,8 +165,14 @@ async function wear(slot) {
   $('loading').hidden = false; $('loading').textContent = `Loading ${it.name}…`;
   try {
     const m = await load(it.model);
-    try { await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rig); } catch (e) { console.warn('pose skin', e); }
-    if (state[slot] === id) { worn[slot] = m; m.visible = mode !== 'body'; scene.add(m); }
+    let fitted = false;
+    try {
+      await ensureMorph(); const v1 = await load(data.body);
+      await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rigMorph, { fitUrl: it.model.replace(/\.glb$/, '.fit.bin'), v1 });
+      fitted = true;
+    } catch (e) { console.warn('garment fit', e); }
+    if (!fitted && !m.userData.skinned) { try { await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rig); } catch (e) {} }
+    if (state[slot] === id) { worn[slot] = m; scene.add(m); showBodies(); applyWidths(); }
   } catch (e) { $('loading').textContent = 'Could not load this 3D garment.'; return; }
   $('loading').hidden = true;
   updateNote();
@@ -154,7 +185,7 @@ const VIEWS = { front: [0, 1.05, 3.9], side: [3.9, 1.05, 0], back: [0, 1.05, -3.
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
   camera.position.set(...VIEWS[b.dataset.view]); controls.target.set(0, 0.92, 0); controls.update();
 }));
-$('showbody').addEventListener('change', (e) => { if (body) body.visible = e.target.checked && mode !== 'body'; });
+$('showbody').addEventListener('change', () => showBodies());
 
 
 /* ---------- body sliders ---------- */
@@ -202,6 +233,11 @@ function applyWidths() {
     let ground = 0; const fi = rig.r.bones.indexOf('foot.L');
     for (const [k, i] of Object.entries(dict)) { rig.shift[k] = inf[i]; if (rig.r.shift[k]) ground += inf[i] * rig.r.shift[k][fi][1]; }
     updateRig(rig); morphBody.position.y = -ground;
+    for (const s of ['top', 'bottom']) {
+      const gm = worn[s]; const sk = gm && gm.userData.fit && gm.userData.skinned; if (!sk) continue;
+      gm.position.y = -ground;
+      for (const [k, i] of Object.entries(dict)) { const j = sk.morphTargetDictionary[k]; if (j !== undefined) sk.morphTargetInfluences[j] = inf[i]; }
+    }
   }
   est = { lb: Math.round(kg * 2.20462), inch: Math.round(waist / 2.54 * 10) / 10 };
   $('st-h').textContent = ftin(body0.height_in);
@@ -269,25 +305,32 @@ $('sliders').addEventListener('dblclick', (e) => {
   t.value = 0; t.dispatchEvent(new Event('input', { bubbles: true }));
 });
 $('body-reset').addEventListener('click', () => { widths = {}; body0 = { ...BODY0 }; saveBody(); saveWidths(); renderSliders(); applyWidths(); queueSheetSave(); });
+// The adjustable body (body v2 with shape sliders) is used in both modes, so try-on shows your adjusted shape.
+let morphReady = null;
+function ensureMorph() {
+  if (!morphReady) morphReady = (async () => {
+    [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(bust(data.bodyMorphInfo)).then((r) => r.json())]);
+    try { morphMesh = await skinModel(morphBody, data.bodyMorphSkin, data.rigMorph); } catch (e) { console.warn('pose skin', e); }
+    if (!morphMesh) morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
+    paintSkin(morphBody); morphBody.visible = mode === 'body' || $('showbody').checked; scene.add(morphBody);
+    renderSliders(); applyWidths(); sheetLoad();
+    return morphBody;
+  })();
+  return morphReady;
+}
+function showBodies() {
+  const isBody = mode === 'body';
+  for (const s of ['top', 'bottom']) if (worn[s]) worn[s].visible = !isBody;
+  if (morphBody) morphBody.visible = isBody || $('showbody').checked;
+  if (body) body.visible = !morphBody && !isBody && $('showbody').checked && body.parent === scene;
+}
 async function setMode(m) {
   mode = m; try { localStorage.setItem('dw-mode', m); } catch (e) {}
   const isBody = m === 'body';
   $('mode-try').classList.toggle('on', !isBody); $('mode-body').classList.toggle('on', isBody);
   $('mode-try').setAttribute('aria-pressed', String(!isBody)); $('mode-body').setAttribute('aria-pressed', String(isBody));
   $('trypanel').hidden = isBody; $('bodypanel').hidden = !isBody;
-  for (const s of ['top', 'bottom']) if (worn[s]) worn[s].visible = !isBody;
-  if (body) body.visible = !isBody && $('showbody').checked;
-  if (isBody && !morphBody) {
-    $('loading').hidden = false; $('loading').textContent = 'Loading adjustable body…';
-    try {
-      [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(bust(data.bodyMorphInfo)).then((r) => r.json())]);
-      try { morphMesh = await skinModel(morphBody, data.bodyMorphSkin, data.rigMorph); } catch (e) { console.warn('pose skin', e); }
-      if (!morphMesh) morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
-      paintSkin(morphBody); scene.add(morphBody); renderSliders(); applyWidths(); sheetLoad();
-      $('loading').hidden = true;
-    } catch (e) { $('loading').textContent = 'Could not load the adjustable body.'; return; }
-  }
-  if (morphBody) morphBody.visible = isBody;
+  showBodies();
 }
 
 /* ---------- skin tone ---------- */
@@ -406,7 +449,13 @@ $('m-try').addEventListener('click', () => {
   if (!state.top && !state.bottom) { state.top = 'tee-purple'; state.bottom = 'jeans'; }
   for (const s of ['top', 'bottom']) { const it = data.items.find((x) => x.id === state[s]); if (!it || !it.model) state[s] = null; }
   renderGrid(); renderPicks();
-  try { body = await load(data.body); paintSkin(body); try { await skinModel(body, data.bodySkin, data.rig); } catch (e) { console.warn('pose skin', e); } scene.add(body); $('loading').hidden = true; let saved = null; try { saved = localStorage.getItem('dw-mode'); } catch (e) {} if (saved === 'body') setMode('body'); }
-  catch (e) { $('loading').textContent = 'Could not load the 3D body.'; }
+  let saved = null; try { saved = localStorage.getItem('dw-mode'); } catch (e) {}
+  if (saved === 'body') setMode('body');
+  try { await ensureMorph(); $('loading').hidden = true; }
+  catch (e) {
+    console.warn('adjustable body', e);
+    try { body = await load(data.body); paintSkin(body); try { await skinModel(body, data.bodySkin, data.rig); } catch (e2) {} scene.add(body); showBodies(); $('loading').hidden = true; }
+    catch (e2) { $('loading').textContent = 'Could not load the 3D body.'; }
+  }
   wear('bottom'); wear('top');
 })();
