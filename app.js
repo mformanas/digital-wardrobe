@@ -733,14 +733,18 @@ async function nedoOn(m, it) {
       for (let i = 0; i < n; i++) { cx += R[3 * i]; cz += R[3 * i + 2]; top = Math.max(top, R[3 * i + 1]); } cx /= n; cz /= n;
       if (sz !== 1 || ln !== 1) for (let i = 0; i < n; i++) { R[3 * i] = cx + (R[3 * i] - cx) * sz; R[3 * i + 1] = top + (R[3 * i + 1] - top) * ln; R[3 * i + 2] = cz + (R[3 * i + 2] - cz) * sz; }
       // a smaller or shorter garment starts already shrunk, so it never starts stretched (that throws the cloth apart)
-      if (sz < 1 || ln < 1) { let ax = 0, az = 0, atop = -1e9; for (let i = 0; i < n; i++) { ax += A[3 * i]; az += A[3 * i + 2]; atop = Math.max(atop, A[3 * i + 1]); } ax /= n; az /= n;
-        const s2 = Math.min(1, sz), l2 = Math.min(1, ln);
-        for (let i = 0; i < n; i++) { A[3 * i] = ax + (A[3 * i] - ax) * s2; A[3 * i + 1] = atop + (A[3 * i + 1] - atop) * l2; A[3 * i + 2] = az + (A[3 * i + 2] - az) * s2; } } }
+      shrinkStart(A); }
     drape.removeCloth(cloth);
     mesh.geometry.attributes.position.array.set(R); mesh.geometry.attributes.position.needsUpdate = true; mesh.updateMatrixWorld(true);
     const st = Float32Array.from(A); if (it.slot === 'top') tuckUnderHands(st);
     cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: st }, contactRadius: 0.006, material: fabric });
     wrapWrite(cloth); rec.cloth = cloth; drape.placeColliders(); shapeKey = keyNow(); window.dwRebuilds = (window.dwRebuilds || 0) + 1;
+  }
+  function shrinkStart(A) {   // a smaller or shorter garment starts already shrunk, so it never starts stretched (that throws the cloth apart)
+    const sz = 1 + 0.05 * G.size, ln = sz * (1 + G.len / 100 / garmentLen); if (sz >= 1 && ln >= 1) return;
+    let ax = 0, az = 0, atop = -1e9; for (let i = 0; i < n; i++) { ax += A[3 * i]; az += A[3 * i + 2]; atop = Math.max(atop, A[3 * i + 1]); } ax /= n; az /= n;
+    const s2 = Math.min(1, sz), l2 = Math.min(1, ln);
+    for (let i = 0; i < n; i++) { A[3 * i] = ax + (A[3 * i] - ax) * s2; A[3 * i + 1] = atop + (A[3 * i + 1] - atop) * l2; A[3 * i + 2] = az + (A[3 * i + 2] - az) * s2; }
   }
   let rebuilding = false, changedAt = 0;
   sk.visible = false;
@@ -761,7 +765,7 @@ async function nedoOn(m, it) {
       if (snap) {
         snap = false; rig.skeleton.update(); m.updateMatrixWorld(true);
         const st = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(st, i * 3);
-        if (it.slot === 'top') tuckUnderHands(st);
+        shrinkStart(st); if (it.slot === 'top') tuckUnderHands(st);
         const w = new Float32Array(cloth.initial.length);
         for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) w[3 * cloth.vertexMap[i] + c] = st[3 * i + c];
         updateHandsOff(drape);
