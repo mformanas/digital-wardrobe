@@ -722,7 +722,7 @@ async function nedoOn(m, it) {
   const ix0 = mesh.geometry.index.array, edgeA = [], edgeB = [];
   for (let t = 0; t < ix0.length; t += 15) { edgeA.push(ix0[t]); edgeB.push(ix0[t + 1]); edgeA.push(ix0[t + 1]); edgeB.push(ix0[t + 2]); }
   let edgeL = null; const setEdgeRef = (ref) => { edgeL = new Float32Array(edgeA.length); for (let k = 0; k < edgeA.length; k++) { const a = edgeA[k] * 3, b = edgeB[k] * 3;
-    edgeL[k] = Math.max(1e-3, Math.hypot(ref[a] - ref[b], ref[a + 1] - ref[b + 1], ref[a + 2] - ref[b + 2])); } };
+    edgeL[k] = Math.max(0.008, Math.hypot(ref[a] - ref[b], ref[a + 1] - ref[b + 1], ref[a + 2] - ref[b + 2])); } };   // tiny or mended edges count as 8 mm
   setEdgeRef(rest);
   const blowTimes = []; let dead = false, revive = false;
   function blowup() { mesh.visible = false; sk.visible = true; snap = true; window.dwBlowups = (window.dwBlowups || 0) + 1;
@@ -734,8 +734,8 @@ async function nedoOn(m, it) {
     { const a0 = P.array; let worst = 0;
       for (let k = 0; k < edgeA.length; k++) { const a = edgeA[k] * 3, b = edgeB[k] * 3, l = Math.hypot(a0[a] - a0[b], a0[a + 1] - a0[b + 1], a0[a + 2] - a0[b + 2]) / edgeL[k];
         if (!(l < 1e9)) { worst = 1e9; break; } if (l > worst) worst = l; }
-      window.dwStretch = worst;
-      if (!(worst < 2.5)) { blowup(); return; } }
+      (window.dwStretchBy ||= {})[it.id] = worst;
+      if (!(worst < 3)) { blowup(); return; } }
     for (let k = 0; k < band.length; k++) { const i = band[k], w = bandW[k]; skinnedWorld(i, sv);
       P.setXYZ(i, P.getX(i) + (sv.x - P.getX(i)) * w, P.getY(i) + (sv.y - P.getY(i)) * w, P.getZ(i) + (sv.z - P.getZ(i)) * w); }
     if (it.slot === 'bottom') {   // where the tee hangs over the jeans, draw the jeans' top a little in, so the tee always covers it
