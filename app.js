@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227x';
+const V = '20261227y';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -431,6 +431,44 @@ function tuckUnderHands(pos) {
   }
   window.dwTucked = moved; return moved;
 }
+
+// Even out bone weights near the neckline: the collar band and the tee's top took their weights from single nearest drape
+// points, so neighbours can follow different bones and the band turns jagged when the body moves. Arms get no say there.
+function smoothNeckSkin(rig, meshes, center, radius = 0.022, iters = 8) {
+  const arm = rig.r.bones.map((b) => /upperarm|lowerarm|wrist|finger|metacarpal/.test(b));
+  const pts = [];   // {m, i, x, y, z, w: Map, sel}
+  const v = new THREE.Vector3();
+  for (const { mesh, sel } of meshes) {
+    const g = mesh.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight;
+    for (let i = 0; i < P.count; i++) {
+      v.fromBufferAttribute(P, i); const w = new Map();
+      for (let k = 0; k < 4; k++) { const b = SI.getComponent(i, k), x = SW.getComponent(i, k); if (x > 0) w.set(b, (w.get(b) || 0) + x); }
+      pts.push({ mesh, i, x: v.x, y: v.y, z: v.z, w, sel: sel(v) });
+    }
+  }
+  const key = (x, y, z) => `${Math.floor(x / radius)},${Math.floor(y / radius)},${Math.floor(z / radius)}`, grid = new Map();
+  for (const p of pts) { if (!p.sel && !(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) < 0.3)) continue; const k = key(p.x, p.y, p.z); (grid.get(k) || grid.set(k, []).get(k)).push(p); }
+  const sel = pts.filter((p) => p.sel);
+  for (const p of sel) { for (const b of [...p.w.keys()]) if (arm[b]) p.w.delete(b); let t = 0; for (const x of p.w.values()) t += x; if (t > 0) for (const [b, x] of p.w) p.w.set(b, x / t); }
+  for (const p of sel) {
+    p.nb = []; const cx = Math.floor(p.x / radius), cy = Math.floor(p.y / radius), cz = Math.floor(p.z / radius);
+    for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const q of grid.get(`${cx + a},${cy + b},${cz + c}`) || []) {
+      const d2 = (q.x - p.x) ** 2 + (q.y - p.y) ** 2 + (q.z - p.z) ** 2; if (d2 < radius * radius) p.nb.push([q, Math.exp(-d2 / (radius * radius * 0.25))]); }
+  }
+  for (let it = 0; it < iters; it++) {
+    const nw = sel.map((p) => { const acc = new Map(); let t = 0;
+      for (const [q, g] of p.nb) for (const [b, x] of q.w) { if (p.sel && arm[b]) continue; acc.set(b, (acc.get(b) || 0) + g * x); t += g * x; }
+      if (t > 0) for (const [b, x] of acc) acc.set(b, x / t); return t > 0 ? acc : p.w; });
+    sel.forEach((p, k) => { p.w = nw[k]; });
+  }
+  for (const p of sel) {
+    const top = [...p.w.entries()].sort((a, b) => b[1] - a[1]).slice(0, 4); let t = 0; for (const [, x] of top) t += x;
+    const SI = p.mesh.geometry.attributes.skinIndex, SW = p.mesh.geometry.attributes.skinWeight;
+    for (let k = 0; k < 4; k++) { SI.setComponent(p.i, k, top[k] ? top[k][0] : 0); SW.setComponent(p.i, k, top[k] ? top[k][1] / t : 0); }
+  }
+  for (const { mesh } of meshes) { mesh.geometry.attributes.skinIndex.needsUpdate = true; mesh.geometry.attributes.skinWeight.needsUpdate = true; }
+  return sel.length;
+}
 async function nedoOn(m, it) {
   if (m.userData.drape) { const d = m.userData.drape; if (!drapes.includes(d)) { d.on(); drapes.push(d); } return; }
   if (!drapeEngine) drapeEngine = Drape.create({ weights: new URL('vendor/nedo-48.bin', location.href),
@@ -479,6 +517,15 @@ async function nedoOn(m, it) {
   const pinW = new Set(neck); for (const a of neck) for (const b of nbr.get(a)) pinW.add(b);
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
   window.dwPins = pins.length;
+  { // smooth the neck weights of the collar band and the tee near the neckline
+    const collarM = m.userData.skinnedAll.find((q) => q !== sk); let cx = 0, cy = 0, cz = 0;
+    for (const a of neck) { cx += bp.getX(a); cy += bp.getY(a); cz += bp.getZ(a); }
+    const c = new THREE.Vector3(cx / neck.length, cy / neck.length, cz / neck.length);
+    const nearNeck = (v) => { let best = 1e9; for (let j = 0; j < neck.length; j += 2) { const a = neck[j]; best = Math.min(best, (v.x - bp.getX(a)) ** 2 + (v.y - bp.getY(a)) ** 2 + (v.z - bp.getZ(a)) ** 2); } return best < 0.045 * 0.045; };
+    const list = [{ mesh: sk, sel: nearNeck }]; if (collarM) list.push({ mesh: collarM, sel: () => true });
+    window.dwSmoothed = smoothNeckSkin(rig, list, c);
+    if (collarM) { collarM.material = collarM.material.clone(); collarM.material.polygonOffset = true; collarM.material.polygonOffsetFactor = -1; collarM.material.polygonOffsetUnits = -4; }
+  }
   updateHandsOff(drape);
   const geo = sk.geometry.clone(); geo.morphAttributes = {}; geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
   geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(rest), 3));
