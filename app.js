@@ -749,7 +749,9 @@ async function nedoOn(m, it) {
         for (let i = 0; i < T.count; i += 3) if (Math.abs(T.getX(i) - cx0) < 0.1) hem = Math.min(hem, T.getY(i));
         let cx = 0, cz = 0; for (const a of neck) { skinnedWorld(a, sv); cx += sv.x; cz += sv.z; } cx /= neck.length; cz /= neck.length;
         for (let i = 0; i < P.count; i++) { const y = P.getY(i), t = Math.min(1, Math.max(0, (y - hem - 0.004) / 0.025)); if (!t) continue;
-          const dx = P.getX(i) - cx, dz = P.getZ(i) - cz, r = Math.hypot(dx, dz) || 1, k = Math.max(0, 1 - 0.013 * t * t * (3 - 2 * t) / r);
+          // under the top: pull the denim in by up to 3 cm, but never closer to the body than the fitted jeans sit
+          const dx = P.getX(i) - cx, dz = P.getZ(i) - cz, r = Math.hypot(dx, dz) || 1; skinnedWorld(i, sv);
+          const rFit = Math.hypot(sv.x - cx, sv.z - cz), r2 = Math.max(Math.min(r, rFit - 0.002), r - 0.03 * t * t * (3 - 2 * t)), k = r2 / r;
           P.setXYZ(i, cx + dx * k, y, cz + dz * k); }
       }
     }
