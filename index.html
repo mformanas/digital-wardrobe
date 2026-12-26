@@ -7,7 +7,7 @@
 <meta name="claude:search" content="A personal digital wardrobe: a catalog of clothes photographed flat and cleaned into product-style images, plus a 3D try-on viewer where garments are draped on a fitted 3D body. Switch tops and bottoms, rotate the model, flip each item front to back and compare the original photo with a digitally ironed version. Looks like an online clothing store's product grid with a fitting room.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=20261228g">
+<link rel="stylesheet" href="style.css?v=20261228h">
 <script type="importmap">
 { "imports": {
   "three": "https://cdn.jsdelivr.net/npm/three@0.182.0/build/three.module.js",
@@ -30,7 +30,6 @@
     <div class="stage">
       <canvas id="view" aria-label="3D try-on viewer"></canvas>
       <div id="loading" class="loading">Loading 3D body…</div>
-      <div class="hint">Drag to turn · scroll or pinch to zoom</div>
       <div class="poses" id="poses" role="group" aria-label="Pose"></div>
       <div class="views">
         <button data-view="front">Front</button><button data-view="side">Side</button><button data-view="back">Back</button>
@@ -109,7 +108,7 @@
 <div id="modal" class="modal" hidden>
   <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="m-name">
     <button class="close" id="m-close" aria-label="Close">×</button>
-    <div class="mimgs"><img id="m-front" alt="Front"><img id="m-back" alt="Back"><div class="m3d" id="m3d" hidden><canvas id="m3d-canvas" aria-label="3D view of the garment on its hanger"></canvas><span class="hint">Drag to turn · scroll or pinch to zoom</span></div></div>
+    <div class="mimgs"><img id="m-front" alt="Front"><img id="m-back" alt="Back"><div class="m3d" id="m3d" hidden><canvas id="m3d-canvas" aria-label="3D view of the garment on its hanger"></canvas></div></div>
     <div class="mtext">
       <h3 id="m-name"></h3>
       <dl id="m-dl"></dl>
@@ -118,6 +117,6 @@
   </div>
 </div>
 
-<script type="module" src="app.js?v=20261228g"></script>
+<script type="module" src="app.js?v=20261228h"></script>
 </body>
 </html>
