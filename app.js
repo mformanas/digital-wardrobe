@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226w';
+const V = '20261226x';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -228,6 +228,7 @@ async function attachSim(root, it, v1root) {
   const F = A.faces, E = A.edges, Bp = A.bend, nE = A.restE.length, nB = A.restB.length;
   const R = 0.006, SUB = 5, BEND = 0.12, G = 9.81, PULL = 0.12, SWING = 0.5;
   const rbind = rmesh.map(([m2]) => Float32Array.from(m2.geometry.attributes.position.array));
+  const rbindN = rmesh.map(([m2]) => { const a = m2.geometry.attributes.normal; a.setUsage(THREE.DynamicDrawUsage); return Float32Array.from(a.array); });
   const ebc = new Float32Array(A.embBar.length / 2 * 3);
   for (let r = 0; r < ebc.length / 3; r++) {   // clamp each rendered vertex's triangle weights to the triangle
     let v = Math.max(0, A.embBar[r * 2]), w = Math.max(0, A.embBar[r * 2 + 1]), u = Math.max(0, 1 - A.embBar[r * 2] - A.embBar[r * 2 + 1]); const t = u + v + w;
@@ -240,7 +241,7 @@ async function attachSim(root, it, v1root) {
     for (let i = 0; i < n * 3; i++) { fo[i] = rest[i] - A.pos[i]; dsp[i] = x[i] - tgt[i]; }
     frame++;
     for (let ri = 0; ri < rmesh.length; ri++) {
-      const [m2, o, cnt] = rmesh[ri], P = m2.geometry.attributes.position, pa = P.array, rb = rbind[ri];
+      const [m2, o, cnt] = rmesh[ri], P = m2.geometry.attributes.position, pa = P.array, rb = rbind[ri], NA = m2.geometry.attributes.normal, na = NA.array, rn = rbindN[ri];
       for (let k = 0; k < cnt; k++) {
         const r3 = (o + k) * 3;
         let m0 = 0, m1 = 0, m2_ = 0, m3 = 0, m4 = 0, m5 = 0, m6 = 0, m7 = 0, m8 = 0, m9 = 0, m10 = 0, m11 = 0, ox = 0, oy = 0, oz = 0, dx = 0, dy = 0, dz = 0;
@@ -252,9 +253,11 @@ async function attachSim(root, it, v1root) {
         }
         const k3 = k * 3, px = rb[k3] + ox, py = rb[k3 + 1] + oy, pz = rb[k3 + 2] + oz;
         pa[k3] = m0 * px + m3 * py + m6 * pz + m9 + dx; pa[k3 + 1] = m1 * px + m4 * py + m7 * pz + m10 + dy; pa[k3 + 2] = m2_ * px + m5 * py + m8 * pz + m11 + dz;
+        const nx = rn[k3], ny = rn[k3 + 1], nz = rn[k3 + 2];
+        const qx = m0 * nx + m3 * ny + m6 * nz, qy = m1 * nx + m4 * ny + m7 * nz, qz = m2_ * nx + m5 * ny + m8 * nz, ql = Math.hypot(qx, qy, qz) || 1;
+        na[k3] = qx / ql; na[k3 + 1] = qy / ql; na[k3 + 2] = qz / ql;
       }
-      P.needsUpdate = true;
-      if (frame % 2 === 1 || frame < 3) m2.geometry.computeVertexNormals();
+      P.needsUpdate = true; NA.needsUpdate = true;
     }
   }
   function dist(arr, rl, cnt, k) {
