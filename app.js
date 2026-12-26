@@ -865,6 +865,30 @@ function placeHair() {
   }
   hairMesh.geometry.attributes.position.needsUpdate = true; hairMesh.geometry.computeVertexNormals(); hairMesh.geometry.computeBoundingSphere();
 }
+
+// Mannequin head: no hair, and the face smoothed into a plain, even shape (no eyes, nose, lips or ears)
+function blankFace() {
+  const rig = rigs[data.rigMorph] && rigs[data.rigMorph].value; if (!rig || !morphMesh) return;
+  const headBones = new Set(rig.r.bones.map((b, i) => (/^(head|eye)/.test(b) ? i : -1)).filter((i) => i >= 0));
+  morphBody.traverse((o) => { if (o.isMesh && o !== morphMesh && o.name !== 'hair') o.visible = false; });   // eyes, teeth and the like
+  const g = morphMesh.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, n = P.count;
+  const w = new Float32Array(n); for (let i = 0; i < n; i++) { let x = 0; for (let k = 0; k < 4; k++) if (headBones.has(SI.getComponent(i, k))) x += SW.getComponent(i, k); w[i] = x; }
+  // weld seams so the smoothing treats split vertices as one
+  const key = (i) => `${Math.round(P.getX(i) * 1e5)},${Math.round(P.getY(i) * 1e5)},${Math.round(P.getZ(i) * 1e5)}`, id = new Map(), wv = new Int32Array(n);
+  for (let i = 0; i < n; i++) { const k = key(i); if (!id.has(k)) id.set(k, i); wv[i] = id.get(k); }
+  const sel = []; for (let i = 0; i < n; i++) if (wv[i] === i && w[i] > 0.05) sel.push(i);
+  const selSet = new Set(sel), nb = new Map(sel.map((i) => [i, new Set()]));
+  const ix = g.index.array;
+  for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = wv[ix[t + c]], b = wv[ix[t + (c + 1) % 3]]; if (selSet.has(a)) nb.get(a).add(b); if (selSet.has(b)) nb.get(b).add(a); }
+  const pos = new Map(); for (let i = 0; i < n; i++) if (wv[i] === i) pos.set(i, [P.getX(i), P.getY(i), P.getZ(i)]);
+  const step = (lam) => { const nw = new Map();
+    for (const i of sel) { const ns = nb.get(i); if (!ns.size) continue; const m = [0, 0, 0]; for (const j of ns) { const q = pos.get(j); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
+      const p = pos.get(i), f = lam * Math.min(1, w[i] * 1.25); nw.set(i, [p[0] + f * (m[0] / ns.size - p[0]), p[1] + f * (m[1] / ns.size - p[1]), p[2] + f * (m[2] / ns.size - p[2])]); }
+    for (const [i, v] of nw) pos.set(i, v); };
+  for (let it = 0; it < 220; it++) { step(0.6); step(-0.63); }      // Taubin smoothing: removes the features, keeps the head's size
+  for (let i = 0; i < n; i++) { const q = pos.get(wv[i]); if (w[wv[i]] > 0.05) P.setXYZ(i, q[0], q[1], q[2]); }
+  P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
+}
 function buildHair() {
   if (hairMesh || !morphMesh || !morphMesh.isSkinnedMesh) return;
   const rig = rigs[data.rigMorph] && rigs[data.rigMorph].value; if (!rig) return;
@@ -1046,7 +1070,7 @@ function ensureMorph() {
     try { morphMesh = await skinModel(morphBody, data.bodyMorphSkin, data.rigMorph); } catch (e) { console.warn('pose skin', e); }
     if (!morphMesh) morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
     paintSkin(morphBody); morphBody.visible = mode === 'body' || $('showbody').checked; scene.add(morphBody);
-    renderSliders(); applyWidths(); try { buildHair(); } catch (e) { console.warn('hair', e); window.dwErr = 'hair ' + e; } sheetLoad();
+    renderSliders(); applyWidths(); try { blankFace(); } catch (e) { console.warn('face', e); window.dwErr = 'face ' + e; } sheetLoad();
     return morphBody;
   })();
   return morphReady;
