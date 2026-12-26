@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227m';
+const V = '20261227n';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -345,7 +345,32 @@ async function attachSim(root, it, v1root) {
 // The tee is a NeDO cloth: its rest shape is the drape made with the arms down, it starts where the skinned tee is,
 // its neckline and the shoulder seams next to it ride on the body, and the rest hangs and moves on its own.
 // The adjustable body (posed, with its sliders) is the surface NeDO keeps it outside of; the hands get extra room.
-let drapeEngine = null;
+let drapeEngine = null, drapeHand = null;
+// Cloth that starts inside a hand resting on the body is moved under it, onto the body, so NeDO keeps it there.
+function tuckUnderHands(pos) {
+  const P = morphMesh.geometry.attributes.position, nb = P.count, v = new THREE.Vector3();
+  const hands = [], near = [];
+  morphMesh.updateMatrixWorld(true);
+  const world = new Float32Array(nb * 3);
+  for (let i = 0; i < nb; i++) { morphMesh.getVertexPosition(i, v); morphMesh.localToWorld(v); v.toArray(world, i * 3); if (drapeHand[i]) hands.push(i); }
+  if (!hands.length) return;
+  let lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9];
+  for (const h of hands) for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], world[h * 3 + c]); hi[c] = Math.max(hi[c], world[h * 3 + c]); }
+  for (let i = 0; i < nb; i++) if (!drapeHand[i]) { const x = world[i * 3], y = world[i * 3 + 1], z = world[i * 3 + 2];
+    if (x > lo[0] - 0.12 && x < hi[0] + 0.12 && y > lo[1] - 0.12 && y < hi[1] + 0.12 && z > lo[2] - 0.12 && z < hi[2] + 0.12) near.push(i); }
+  let moved = 0;
+  for (let k = 0; k < pos.length / 3; k++) {
+    const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
+    if (x < lo[0] - 0.03 || x > hi[0] + 0.03 || y < lo[1] - 0.03 || y > hi[1] + 0.03 || z < lo[2] - 0.03 || z > hi[2] + 0.03) continue;
+    let dh = 1e9; for (const h of hands) { const d = (x - world[h * 3]) ** 2 + (y - world[h * 3 + 1]) ** 2 + (z - world[h * 3 + 2]) ** 2; if (d < dh) dh = d; }
+    if (dh > 0.025 * 0.025) continue;
+    let q = -1, dq = 1e9; for (const b of near) { const d = (x - world[b * 3]) ** 2 + (y - world[b * 3 + 1]) ** 2 + (z - world[b * 3 + 2]) ** 2; if (d < dq) { dq = d; q = b; } }
+    if (q < 0) continue;
+    const qx = world[q * 3], qy = world[q * 3 + 1], qz = world[q * 3 + 2], l = Math.sqrt(dq) || 1;
+    pos[k * 3] = qx + (x - qx) / l * 0.005; pos[k * 3 + 1] = qy + (y - qy) / l * 0.005; pos[k * 3 + 2] = qz + (z - qz) / l * 0.005; moved++;
+  }
+  return moved;
+}
 async function nedoOn(m, it) {
   if (m.userData.drape) { const d = m.userData.drape; if (!drapes.includes(d)) { d.on(); drapes.push(d); } return; }
   if (!drapeEngine) drapeEngine = Drape.create({ weights: new URL('vendor/nedo-48.bin', location.href),
@@ -355,7 +380,7 @@ async function nedoOn(m, it) {
     const rig = rigs[data.rigMorph].value, handBone = rig.r.bones.map((b) => /wrist|finger|metacarpal/.test(b));
     const hand = new Float32Array(nb);
     for (let i = 0; i < nb; i++) { let w = 0; for (let k = 0; k < 4; k++) if (handBone[si.getComponent(i, k)]) w += sw.getComponent(i, k); hand[i] = w > 0.5 ? 0.012 : 0; }
-    const body = drape.addMesh(morphMesh, { margin: 0.006 }); body.vertexMargin = hand;
+    const body = drape.addMesh(morphMesh, { margin: 0.006 }); body.vertexMargin = hand; drapeHand = hand;
     return drape;
   });
   const drape = await drapeEngine;
@@ -367,9 +392,16 @@ async function nedoOn(m, it) {
   const skinnedWorld = (i, out) => { sk.getVertexPosition(i, out); return sk.localToWorld(out); };
   rig.skeleton.update(); m.updateMatrixWorld(true);
   const start = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(start, i * 3);
+  tuckUnderHands(start);
   // pins: the neckline and the shoulder seams next to it (top 3.5 cm of the tee in the bind pose)
   const bp = sk.geometry.attributes.position; let top = -1e9; for (let i = 0; i < n; i++) top = Math.max(top, bp.getY(i));
-  const pins = []; for (let i = 0; i < n; i++) if (top - bp.getY(i) < 0.035) pins.push(i);
+  const collar = m.userData.skinnedAll.find((q) => q !== sk), cp = collar && collar.geometry.attributes.position;
+  const pins = [];
+  for (let i = 0; i < n; i++) {
+    let near = top - bp.getY(i) < 0.03;
+    if (!near && cp) for (let j = 0; j < cp.count; j += 2) { const dx = bp.getX(i) - cp.getX(j), dy = bp.getY(i) - cp.getY(j), dz = bp.getZ(i) - cp.getZ(j); if (dx * dx + dy * dy + dz * dz < 0.015 * 0.015) { near = true; break; } }
+    if (near) pins.push(i);
+  }
   const geo = sk.geometry.clone(); geo.morphAttributes = {}; geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
   geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(rest), 3));
   const mesh = new THREE.Mesh(geo, sk.material); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = it.id + '-cloth';
@@ -387,6 +419,7 @@ async function nedoOn(m, it) {
       if (snap) {
         snap = false; rig.skeleton.update(); m.updateMatrixWorld(true);
         const st = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(st, i * 3);
+        tuckUnderHands(st);
         const w = new Float32Array(cloth.initial.length);
         for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) w[3 * cloth.vertexMap[i] + c] = st[3 * i + c];
         cloth.initial = w; cloth.solverStart = cloth.compact(w); cloth.reset(); drape.placeColliders();
