@@ -42,8 +42,16 @@
    "material": "Cotton-blend fleece (brushed)",
    "swatch": "#956839",
    "slot": "top",
-   "status3d": "draft",
-   "model": "assets/models/hoodie.glb"
+   "status3d": "ready",
+   "model": "assets/models/hoodie.glb",
+   "cloth": "nedo",
+   "fabric": {
+    "density": 0.3,
+    "stretchStiffness": 14,
+    "areaStiffness": 26,
+    "bendStiffness": 0.003,
+    "friction": 0.55
+   }
   },
   {
    "id": "jacket",

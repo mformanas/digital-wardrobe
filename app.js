@@ -625,7 +625,7 @@ async function nedoOn(m, it) {
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
   window.dwPins = pins.length;
   { // smooth the neck weights of the collar band and the tee near the neckline
-    const collarM = m.userData.skinnedAll.find((q) => q !== sk); let cx = 0, cy = 0, cz = 0;
+    const collarM = m.userData.skinnedAll.find((q) => q !== sk && /_collar$/.test(q.name)); let cx = 0, cy = 0, cz = 0;
     for (const a of neck) { cx += bp.getX(a); cy += bp.getY(a); cz += bp.getZ(a); }
     const c = new THREE.Vector3(cx / neck.length, cy / neck.length, cz / neck.length);
     const nearNeck = (v) => { let best = 1e9; for (let j = 0; j < neck.length; j += 2) { const a = neck[j]; best = Math.min(best, (v.x - bp.getX(a)) ** 2 + (v.y - bp.getY(a)) ** 2 + (v.z - bp.getZ(a)) ** 2); } return best < 0.045 * 0.045; };
@@ -696,6 +696,7 @@ async function nedoOn(m, it) {
   scene.add(mesh); mesh.updateMatrixWorld(true);
   const fabric = it.slot === 'bottom' ? { density: 0.36, stretchStiffness: 22, areaStiffness: 34, bendStiffness: 5e-3, friction: 0.65 }   // denim: heavier and stiffer
     : { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 };   // cotton jersey
+  if (it.fabric) Object.assign(fabric, it.fabric);   // a garment's own fabric (fleece, canvas...) from the wardrobe list
   const fabric0 = { ...fabric }, G = gset(it.id);
   const applyStiff = () => { const k = Math.pow(1.4142, G.stiff);
     // stiffer cloth needs more solver passes to stay in one piece: give it more as it gets stiffer
