@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227b';
+const V = '20261227c';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -226,11 +226,12 @@ async function attachSim(root, it, v1root) {
     mesh.parent.add(m2); mesh.parent.remove(mesh); rmesh.push([m2, off, counts[mi]]); off += counts[mi];
   });
   const F = A.faces, E = A.edges, Bp = A.bend, nE = A.restE.length, nB = A.restB.length;
-  const R = 0.006, SUB = 4, BEND = 0.12, G = 9.81, PULL = 0.12, SWING = 0.5;
+  const R = 0.006, SUB = 4, BEND = 0.12, G = 9.81, SWING = 0.6;
   // forearms and hands as capsules, so they press the body panels in instead of sinking into them
   const bi = (k) => rig.r.bones.indexOf(k), caps = [];
-  for (const sd of ['L', 'R']) caps.push([bi('lowerarm01.' + sd), bi('wrist.' + sd), 0.036, null], [bi('wrist.' + sd), bi('finger3-1.' + sd), 0.03, bi('finger3-3.' + sd)]);
+  for (const sd of ['L', 'R']) caps.push([bi('lowerarm01.' + sd), bi('wrist.' + sd), 0.04, null], [bi('wrist.' + sd), bi('finger3-1.' + sd), 0.038, bi('finger3-3.' + sd)]);
   const capP = new Float32Array(caps.length * 6), xLast = new Float32Array(n * 3);
+  const pin = Float32Array.from(A.maxd, (m) => { const t = Math.min(1, Math.max(0, (m - 0.006) / 0.045)); return 0.04 + 0.86 * (1 - t) * (1 - t); });
   function updCaps() {
     caps.forEach(([a, b, , tip], c) => {
       const ea = rig.G[a].elements, eb = rig.G[b].elements, o = c * 6;
@@ -287,7 +288,8 @@ async function attachSim(root, it, v1root) {
     const key = morphMesh.morphTargetInfluences.join(), moving = rig.t < 1 || key !== infKey;
     if (!moving && calm > 25) return;
     if (moving) calm = 0;
-    const T0 = performance.now(); tgt0.set(tgt); targets(tgt); updCaps(); xLast.set(x); const h = fdt / SUB; const T1 = performance.now();
+    const T0 = performance.now(); tgt0.set(tgt); targets(tgt); updCaps(); xLast.set(x); const h = fdt / SUB;
+    for (let i = 0; i < n; i++) { const w = pin[i], k = i * 3; x[k] += (tgt[k] - x[k]) * w; x[k + 1] += (tgt[k + 1] - x[k + 1]) * w; x[k + 2] += (tgt[k + 2] - x[k + 2]) * w; } const T1 = performance.now();
     for (let s = 1; s <= SUB; s++) {
       const a = s / SUB;
       for (let i = 0; i < n * 3; i += 3) { xp[i] = x[i]; xp[i + 1] = x[i + 1]; xp[i + 2] = x[i + 2];
@@ -296,12 +298,13 @@ async function attachSim(root, it, v1root) {
       for (let i = 0; i < n; i++) {
         const k = i * 3, md = A.maxd[i];
         const tx = tgt0[k] + (tgt[k] - tgt0[k]) * a, ty = tgt0[k + 1] + (tgt[k + 1] - tgt0[k + 1]) * a, tz = tgt0[k + 2] + (tgt[k + 2] - tgt0[k + 2]) * a;
-        x[k] += (tx - x[k]) * PULL; x[k + 1] += (ty - x[k + 1]) * PULL; x[k + 2] += (tz - x[k + 2]) * PULL;
         let dx = x[k] - tx, dy = x[k + 1] - ty, dz = x[k + 2] - tz; const d = Math.hypot(dx, dy, dz);
         if (d > md * SWING) { const c = md * SWING / d; x[k] = tx + dx * c; x[k + 1] = ty + dy * c; x[k + 2] = tz + dz * c; }
         // nearest nearby body point: stay at least R outside it
         let best = -1, bd = 1e9;
         for (let j = 0; j < 8; j++) { const q = candU[i * 8 + j] * 3; const ex = x[k] - ub[q], ey = x[k + 1] - ub[q + 1], ez = x[k + 2] - ub[q + 2], dd = ex * ex + ey * ey + ez * ez; if (dd < bd) { bd = dd; best = q; } }
+        const pen = (x[k] - ub[best]) * un[best] + (x[k + 1] - ub[best + 1]) * un[best + 1] + (x[k + 2] - ub[best + 2]) * un[best + 2];
+        if (pen < R) { const c = R - pen; x[k] += un[best] * c; x[k + 1] += un[best + 1] * c; x[k + 2] += un[best + 2] * c; }
         if (A.sleeve[i] < 128) for (let c = 0; c < caps.length; c++) {   // forearms and hands are outside the tee
           const o = c * 6, rr = caps[c][2] + 0.004, ax = capP[o], ay = capP[o + 1], az = capP[o + 2];
           const sx = capP[o + 3] - ax, sy = capP[o + 4] - ay, sz = capP[o + 5] - az, sl = sx * sx + sy * sy + sz * sz || 1;
@@ -312,11 +315,13 @@ async function attachSim(root, it, v1root) {
           if (dl > 1e-6 && (dx2 * nbx + dy2 * nby + dz2 * nbz) / dl < 0.3) { const f = rr / dl; x[k] = cx + dx2 * f; x[k + 1] = cy + dy2 * f; x[k + 2] = cz + dz2 * f; }
           else { x[k] = cx - nbx * rr; x[k + 1] = cy - nby * rr; x[k + 2] = cz - nbz * rr; }
         }
-        const pen = (x[k] - ub[best]) * un[best] + (x[k + 1] - ub[best + 1]) * un[best + 1] + (x[k + 2] - ub[best + 2]) * un[best + 2];
-        if (pen < R) { const c = R - pen; x[k] += un[best] * c; x[k + 1] += un[best + 1] * c; x[k + 2] += un[best + 2] * c; }
       }
-      const damp = 0.96;
-      for (let i = 0; i < n * 3; i++) vel[i] = (x[i] - xp[i]) / h * damp;
+      const damp = 0.96, CAP = 0.008;   // like three-simplecloth: damp, and cap how far a point can move in one step
+      for (let i = 0; i < n * 3; i += 3) {
+        let dx = x[i] - xp[i], dy = x[i + 1] - xp[i + 1], dz = x[i + 2] - xp[i + 2]; const d = Math.hypot(dx, dy, dz);
+        if (d > CAP) { const c = CAP / d; dx *= c; dy *= c; dz *= c; x[i] = xp[i] + dx; x[i + 1] = xp[i + 1] + dy; x[i + 2] = xp[i + 2] + dz; }
+        vel[i] = dx / h * damp; vel[i + 1] = dy / h * damp; vel[i + 2] = dz / h * damp;
+      }
     }
     let mv = 0; for (let i = 0; i < n * 3; i++) { const d = Math.abs(x[i] - xLast[i]); if (d > mv) mv = d; }
     calm = mv < 2.5e-4 ? calm + 1 : 0;
