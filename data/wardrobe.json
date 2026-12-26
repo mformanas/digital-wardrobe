@@ -70,5 +70,9 @@
  ],
  "bodyMorph": "assets/models/body_v2_morph.glb",
  "bodyMorphInfo": "data/body_v2_morph.json",
- "sheetUrl": "https://script.google.com/macros/s/AKfycbyGlvkkLBmSx_b5XYdn6lz9fCfgrTpGPqFbZ0IvHNLz_YMPlIO8Dzm6w75KI7fLhwjflw/exec"
+ "sheetUrl": "https://script.google.com/macros/s/AKfycbyGlvkkLBmSx_b5XYdn6lz9fCfgrTpGPqFbZ0IvHNLz_YMPlIO8Dzm6w75KI7fLhwjflw/exec",
+ "rig": "data/rig_v1.json",
+ "rigMorph": "data/rig_v2.json",
+ "bodySkin": "assets/models/body.skin.bin",
+ "bodyMorphSkin": "assets/models/body_v2_morph.skin.bin"
 }

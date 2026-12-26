@@ -84,3 +84,11 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font
 .sheeton{display:flex;flex-wrap:wrap;gap:8px}.sheeton .ghost{margin-top:8px}
 [hidden]{display:none!important}
 .sexseg{margin-bottom:10px}.sexseg button{flex:1}.basics{margin-bottom:8px}.basics .sl output{min-width:52px}
+.poses{position:absolute;left:12px;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px}
+.poses button{min-height:36px;padding:0 12px;border:1px solid var(--line);background:var(--panel);border-radius:18px;font-size:13px}
+.poses .on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.skins{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.skins button{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);padding:0}
+.skins button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--panel) inset}
+.skins label{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:var(--mute);margin-left:4px}
+.skins input[type=color]{width:34px;height:34px;border:1px solid var(--line);border-radius:50%;padding:0;background:none}

@@ -25,3 +25,13 @@ The "Adjust my body" sliders save to a Google Sheet through a small Apps Script 
 (`sheets/body_settings.gs`). The web app address is in `data/wardrobe.json` (`sheetUrl`), so the page
 connects, loads and saves by itself. There is no passphrase for now, so anyone with the address could
 read or change the saved rows. Saved per row: part widths, body type, height, weight and estimates.
+
+## Poses and skin tone
+
+The bodies and garments are skinned to the Anny skeleton, so the fitting room can pose them
+(relaxed with arms down by default, walking, hands on hips, arms crossed, or the original scan pose).
+`pipeline/poses.py` solves each pose, `pipeline/joint_shifts.py` records how joints move with each body slider,
+and `pipeline/rig_export.py` writes `data/rig_v1.json`, `data/rig_v2.json` and one `*.skin.bin` per model
+(4 bone indices and 4 weights per vertex, one byte each). Garment weights are copied from the nearest body
+vertices and smoothed over the garment, so clothes bend with the body but keep the folds of their original drape.
+Skin tone is a colour picker on the page; it and the pose save to the Google Sheet with the other settings.

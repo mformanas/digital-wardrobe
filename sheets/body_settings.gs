@@ -6,7 +6,8 @@
  * anyone who has the address could read or change these rows.
  */
 const PARTS = ['neck', 'shoulders', 'chest', 'waist', 'hips', 'upperarms', 'forearms', 'thighs', 'calves'];
-const BODY = ['body_type', 'height_in', 'weight_lb'];
+const BODY = ['body_type', 'height_in', 'weight_lb', 'skin_tone', 'pose'];
+const TEXT = ['body_type', 'skin_tone', 'pose'];
 const HEADER = ['saved_at', 'profile'].concat(PARTS, ['est_weight_lb', 'est_waist_in'], BODY);
 
 function sheet_() {
@@ -33,7 +34,7 @@ function doGet(e) {
       const widths = {};
       PARTS.forEach((part) => { widths[part] = Number(v[i][h.indexOf(part)]) || 0; });
       const body = {};
-      BODY.forEach((c) => { if (h.indexOf(c) >= 0 && v[i][h.indexOf(c)] !== '') body[c === 'body_type' ? 'sex' : c] = c === 'body_type' ? String(v[i][h.indexOf(c)]) : Number(v[i][h.indexOf(c)]); });
+      BODY.forEach((c) => { if (h.indexOf(c) >= 0 && v[i][h.indexOf(c)] !== '') body[c === 'body_type' ? 'sex' : c] = TEXT.indexOf(c) >= 0 ? String(v[i][h.indexOf(c)]) : Number(v[i][h.indexOf(c)]); });
       return out_({ ok: true, saved_at: v[i][h.indexOf('saved_at')], widths: widths, body: body });
     }
   }
@@ -58,6 +59,8 @@ function doPost(e) {
       if (c === 'body_type') return b.body_type === 'female' ? 'female' : 'male';
       if (c === 'height_in') return Math.max(48, Math.min(90, Number(b.height_in) || 68));
       if (c === 'weight_lb') return Math.max(60, Math.min(400, Number(b.weight_lb) || 170));
+      if (c === 'skin_tone') return /^#[0-9a-fA-F]{6}$/.test(b.skin_tone || '') ? String(b.skin_tone) : '';
+      if (c === 'pose') return /^[a-z_]{1,20}$/.test(b.pose || '') ? String(b.pose) : '';
       if (PARTS.indexOf(c) >= 0) return Math.max(-100, Math.min(100, Math.round(Number(w[c]) || 0)));
       return '';
     });
