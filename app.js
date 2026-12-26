@@ -5,6 +5,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const V = '20261226b';
+const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
 let data, version = 'ironed';
@@ -38,7 +40,7 @@ const cache = {};
 let body = null;
 const worn = { top: null, bottom: null };
 function load(url) {
-  if (!cache[url]) cache[url] = new Promise((res, rej) => loader.load(url, (g) => {
+  if (!cache[url]) cache[url] = new Promise((res, rej) => loader.load(bust(url), (g) => {
     g.scene.traverse((o) => { if (o.isMesh) { o.castShadow = true; o.receiveShadow = true; if (o.material) o.material.side = THREE.DoubleSide; } });
     res(g.scene);
   }, (e) => { if (e.total) $('loading').textContent = `Loading… ${Math.round(e.loaded / e.total * 100)}%`; }, rej));
@@ -122,7 +124,7 @@ async function setMode(m) {
   if (isBody && !morphBody) {
     $('loading').hidden = false; $('loading').textContent = 'Loading adjustable body…';
     try {
-      [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(data.bodyMorphInfo).then((r) => r.json())]);
+      [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(bust(data.bodyMorphInfo)).then((r) => r.json())]);
       morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
       scene.add(morphBody); renderSliders(); applyWidths();
       $('loading').hidden = true;
@@ -178,7 +180,7 @@ $('m-try').addEventListener('click', () => {
 
 /* ---------- boot ---------- */
 (async () => {
-  data = await (await fetch('data/wardrobe.json')).json();
+  data = await (await fetch(bust('data/wardrobe.json'))).json();
   if (!state.top && !state.bottom) { state.top = 'tee-purple'; state.bottom = 'jeans'; }
   for (const s of ['top', 'bottom']) { const it = data.items.find((x) => x.id === state[s]); if (!it || !it.model) state[s] = null; }
   renderGrid(); renderPicks();
