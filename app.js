@@ -899,7 +899,7 @@ function recolorTexture(tex, hex) {   // the garment's own texture in a new colo
   const c = document.createElement('canvas'); c.width = base.W; c.height = base.H; const x = c.getContext('2d'); const out = x.createImageData(base.W, base.H), o = out.data;
   const col = [1, 3, 5].map((k) => (parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
   for (let i = 0; i < base.W * base.H; i++) { const t = base.L[i] / base.mean;
-    for (let k = 0; k < 3; k++) { let v = t <= 1 ? col[k] * t : col[k] + (1 - col[k]) * Math.min(1, (t - 1) / 1.4); o[4 * i + k] = 255 * Math.min(1, v) ** (1 / 2.2); }
+    for (let k = 0; k < 3; k++) { let v = t <= 1 ? col[k] * t : col[k] + (1 - col[k]) * Math.min(1, (t - 1) / 2.2); o[4 * i + k] = 255 * Math.min(1, v) ** (1 / 2.2); }
     o[4 * i + 3] = 255; }
   x.putImageData(out, 0, 0);
   const t2 = new THREE.CanvasTexture(c); t2.flipY = tex.flipY; t2.colorSpace = tex.colorSpace; t2.wrapS = tex.wrapS; t2.wrapT = tex.wrapT; t2.anisotropy = 8;
