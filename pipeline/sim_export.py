@@ -27,6 +27,12 @@ for side in (0, 1):
         li = LinearNDInterpolator(pf_[fm, :2], srcV[fm]); out = li(pc_[cm, :2]); bad = np.isnan(out[:, 0])
         out[bad] = NearestNDInterpolator(pf_[fm, :2], srcV[fm])(pc_[cm, :2][bad]); dst[cm] = out
 _, idx_near = cKDTree(Xf).query(X)
+# which simulation points are sleeve (they wrap the arm) and which are body panel
+P = json.load(open(f'{W}/garments/{g}_pattern.json')); hwT = P['cfg']['width_cm'] / 2; slv = np.zeros(len(pc_))
+for side_ in ('-1', '1'):
+    sv = P['info'][side_]; s_ = int(side_); piv = np.array(sv['pivot']); ax = np.array(sv['axis'])
+    proj = (pc_[:, :2] - piv) @ ax
+    slv = np.maximum(slv, np.clip((proj + 1) / 6, 0, 1) * np.clip((s_ * pc_[:, 0] - (hwT - 4)) / 5, 0, 1))
 sidx, sw = Wt['idx'][idx_near], Wt['w'][idx_near]; n = len(X)
 print('coarse sim points', n, 'from', len(Xf))
 # body v1 -> v2 index map, fit data (same as garment_web, without surface smoothing of the drape's own points)
@@ -89,7 +95,7 @@ restE = np.linalg.norm(Vr[edges[:, 0]] - Vr[edges[:, 1]], axis=1).astype(np.floa
 restB = np.linalg.norm(Vr[bend[:, 0]] - Vr[bend[:, 1]], axis=1).astype(np.float32)
 arrays = [('pos', X.astype(np.float32)), ('restE', restE), ('restB', restB), ('faces', F.astype(np.uint16)), ('skinIndex', sidx.astype(np.uint8)), ('skinWeight', q255(sw)),
           ('fitA', fa.astype(np.uint16)), ('fitB', first[fa].astype(np.uint16)), ('fitW', q255(fw)), ('edges', edges.astype(np.uint16)),
-          ('bend', bend.astype(np.uint16)), ('maxd', maxd), ('cand', cand2.astype(np.uint16)),
+          ('bend', bend.astype(np.uint16)), ('maxd', maxd), ('cand', cand2.astype(np.uint16)), ('sleeve', np.round(slv * 255).astype(np.uint8)),
           ('embTri', etri.astype(np.uint16)), ('embBar', ebar.astype(np.float32)), ('embOff', eoff.astype(np.float32))]
 blob = b''; meta = {'n': n, 'counts': counts, 'meshes': order, 'arrays': {}}
 for k, a in arrays:

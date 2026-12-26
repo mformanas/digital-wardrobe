@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226z';
+const V = '20261227a';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -227,6 +227,18 @@ async function attachSim(root, it, v1root) {
   });
   const F = A.faces, E = A.edges, Bp = A.bend, nE = A.restE.length, nB = A.restB.length;
   const R = 0.006, SUB = 4, BEND = 0.12, G = 9.81, PULL = 0.12, SWING = 0.5;
+  // forearms and hands as capsules, so they press the body panels in instead of sinking into them
+  const bi = (k) => rig.r.bones.indexOf(k), caps = [];
+  for (const sd of ['L', 'R']) caps.push([bi('lowerarm01.' + sd), bi('wrist.' + sd), 0.036, null], [bi('wrist.' + sd), bi('finger3-1.' + sd), 0.03, bi('finger3-3.' + sd)]);
+  const capP = new Float32Array(caps.length * 6), xLast = new Float32Array(n * 3);
+  function updCaps() {
+    caps.forEach(([a, b, , tip], c) => {
+      const ea = rig.G[a].elements, eb = rig.G[b].elements, o = c * 6;
+      capP[o] = ea[12]; capP[o + 1] = ea[13]; capP[o + 2] = ea[14];
+      if (tip !== null && tip >= 0) { const et = rig.G[tip].elements; capP[o + 3] = et[12] + (et[12] - eb[12]) * 0.8; capP[o + 4] = et[13] + (et[13] - eb[13]) * 0.8; capP[o + 5] = et[14] + (et[14] - eb[14]) * 0.8; }
+      else { capP[o + 3] = eb[12]; capP[o + 4] = eb[13]; capP[o + 5] = eb[14]; }
+    });
+  }
   const rbind = rmesh.map(([m2]) => Float32Array.from(m2.geometry.attributes.position.array));
   const rbindN = rmesh.map(([m2]) => { const a = m2.geometry.attributes.normal; a.setUsage(THREE.DynamicDrawUsage); return Float32Array.from(a.array); });
   const ebc = new Float32Array(A.embBar.length / 2 * 3);
@@ -273,7 +285,7 @@ async function attachSim(root, it, v1root) {
     acc = Math.min(acc + dt, 1 / 20); if (acc < 1 / 60) return; const fdt = acc; acc = 0;
     // rest when the cloth has settled and neither the pose nor the body is changing
     const key = morphMesh.morphTargetInfluences.join(), moving = rig.t < 1 || key !== infKey;
-    if (!moving && calm > 40) return;
+    if (!moving && calm > 25) return;
     if (moving) calm = 0;
     const T0 = performance.now(); tgt0.set(tgt); targets(tgt); const h = fdt / SUB; const T1 = performance.now();
     for (let s = 1; s <= SUB; s++) {
@@ -290,14 +302,25 @@ async function attachSim(root, it, v1root) {
         // nearest nearby body point: stay at least R outside it
         let best = -1, bd = 1e9;
         for (let j = 0; j < 8; j++) { const q = candU[i * 8 + j] * 3; const ex = x[k] - ub[q], ey = x[k + 1] - ub[q + 1], ez = x[k + 2] - ub[q + 2], dd = ex * ex + ey * ey + ez * ez; if (dd < bd) { bd = dd; best = q; } }
+        if (A.sleeve[i] < 128) for (let c = 0; c < caps.length; c++) {   // forearms and hands are outside the tee
+          const o = c * 6, rr = caps[c][2] + 0.004, ax = capP[o], ay = capP[o + 1], az = capP[o + 2];
+          const sx = capP[o + 3] - ax, sy = capP[o + 4] - ay, sz = capP[o + 5] - az, sl = sx * sx + sy * sy + sz * sz || 1;
+          let t = ((x[k] - ax) * sx + (x[k + 1] - ay) * sy + (x[k + 2] - az) * sz) / sl; t = t < 0 ? 0 : t > 1 ? 1 : t;
+          const cx = ax + sx * t, cy = ay + sy * t, cz = az + sz * t, dx2 = x[k] - cx, dy2 = x[k + 1] - cy, dz2 = x[k + 2] - cz, dl = Math.hypot(dx2, dy2, dz2);
+          if (dl >= rr) continue;
+          const nbx = un[best], nby = un[best + 1], nbz = un[best + 2];
+          if (dl > 1e-6 && (dx2 * nbx + dy2 * nby + dz2 * nbz) / dl < 0.3) { const f = rr / dl; x[k] = cx + dx2 * f; x[k + 1] = cy + dy2 * f; x[k + 2] = cz + dz2 * f; }
+          else { x[k] = cx - nbx * rr; x[k + 1] = cy - nby * rr; x[k + 2] = cz - nbz * rr; }
+        }
         const pen = (x[k] - ub[best]) * un[best] + (x[k + 1] - ub[best + 1]) * un[best + 1] + (x[k + 2] - ub[best + 2]) * un[best + 2];
         if (pen < R) { const c = R - pen; x[k] += un[best] * c; x[k + 1] += un[best + 1] * c; x[k + 2] += un[best + 2] * c; }
       }
-      const damp = 0.985;
-      let mv = 0;
-      for (let i = 0; i < n * 3; i++) { const dv = x[i] - xp[i]; vel[i] = dv / h * damp; if (dv > mv) mv = dv; else if (-dv > mv) mv = -dv; }
-      if (s === SUB) calm = mv < 2e-5 ? calm + 1 : 0;
+      const damp = 0.96;
+      for (let i = 0; i < n * 3; i++) vel[i] = (x[i] - xp[i]) / h * damp;
     }
+    let mv = 0; for (let i = 0; i < n * 3; i++) { const d = Math.abs(x[i] - xLast[i]); if (d > mv) mv = d; }
+    calm = mv < 2.5e-4 ? calm + 1 : 0;
+    if (calm > 25) vel.fill(0);
     const T2 = performance.now(); render(); sim.ms = [T1 - T0, T2 - T1, performance.now() - T2];
   } };
   render(); sims.push(sim); root.userData.sim = sim; root.userData.fit = true; root.userData.skinnedAll = [];
