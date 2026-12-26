@@ -69,5 +69,6 @@
   }
  ],
  "bodyMorph": "assets/models/body_v2_morph.glb",
- "bodyMorphInfo": "data/body_v2_morph.json"
+ "bodyMorphInfo": "data/body_v2_morph.json",
+ "sheetUrl": "https://script.google.com/macros/s/AKfycbyGlvkkLBmSx_b5XYdn6lz9fCfgrTpGPqFbZ0IvHNLz_YMPlIO8Dzm6w75KI7fLhwjflw/exec"
 }

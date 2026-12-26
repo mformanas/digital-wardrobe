@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226e';
+const V = '20261226f';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -133,7 +133,7 @@ async function setMode(m) {
     try {
       [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(bust(data.bodyMorphInfo)).then((r) => r.json())]);
       morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
-      scene.add(morphBody); renderSliders(); applyWidths(); if (sheet) sheetLoad();
+      scene.add(morphBody); renderSliders(); applyWidths(); if (sheetKey && !sheet) sheetConnect(sheetKey); else if (sheet) sheetLoad();
       $('loading').hidden = true;
     } catch (e) { $('loading').textContent = 'Could not load the adjustable body.'; return; }
   }
@@ -141,29 +141,31 @@ async function setMode(m) {
 }
 
 /* ---------- Google Sheet sync ---------- */
-let sheet = null, sheetTimer = null;
-try { sheet = JSON.parse(localStorage.getItem('dw-sheet') || 'null'); } catch (e) {}
-const URL_OK = (u) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u);
+// The sheet's web app address is in data/wardrobe.json (sheetUrl). The passphrase is typed once per browser.
+let sheet = null, sheetTimer = null, sheetKey = null;
+try { sheetKey = localStorage.getItem('dw-sheet-key'); localStorage.removeItem('dw-sheet'); } catch (e) {}
+const URL_OK = (u) => /^https:\/\/script\.google\.com\/macros\/s\/[\w-]+\/exec$/.test(u || '');
 const clock = (d) => d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
 function sheetUI(msg) {
   $('sheet-form').hidden = !!sheet; $('sheet-on').hidden = !sheet;
-  $('sheet-status').textContent = msg || (sheet ? 'Connected to your Google Sheet.' : 'Not connected. Settings are kept in this browser only.');
+  $('sheet-status').textContent = msg || (sheet ? 'Connected. Changes save to your Google Sheet automatically.' : 'Type your passphrase once to save changes to your Google Sheet automatically.');
 }
-async function sheetGet() {
-  const r = await fetch(`${sheet.url}?key=${encodeURIComponent(sheet.key)}&profile=default`);
+async function sheetGet(url, key) {
+  const r = await fetch(`${url}?key=${encodeURIComponent(key)}&profile=default`);
   const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error'); return j;
 }
+const sheetErr = (e) => (e.message === 'wrong passphrase' ? 'The sheet said that passphrase is wrong.' : 'Could not reach the sheet. Your settings are still kept in this browser.');
 async function sheetLoad() {
   if (!sheet) return;
   sheetUI('Loading your settings from the sheet…');
   try {
-    const j = await sheetGet();
+    const j = await sheetGet(sheet.url, sheet.key);
     if (j.widths) {
       widths = {}; for (const [k, v] of Object.entries(j.widths)) if (v) widths[k] = v;
       saveWidths(); if (morphInfo) { renderSliders(); applyWidths(); }
-      sheetUI(`Loaded from your sheet (saved ${clock(new Date(j.saved_at))}).`);
-    } else sheetUI('Connected. Nothing saved in the sheet yet.');
-  } catch (e) { sheetUI(e.message === 'wrong passphrase' ? 'The sheet said the passphrase is wrong.' : 'Could not reach the sheet.'); }
+      sheetUI(`Connected. Loaded your settings saved at ${clock(new Date(j.saved_at))}; changes save automatically.`);
+    } else sheetUI();
+  } catch (e) { sheetUI(sheetErr(e)); }
 }
 async function sheetSave() {
   if (!sheet) return;
@@ -173,24 +175,31 @@ async function sheetSave() {
       body: JSON.stringify({ key: sheet.key, profile: 'default', widths, est_weight_lb: est.lb, est_waist_in: est.inch }) });
     const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
     sheetUI(`Saved to your sheet at ${clock(new Date())}.`);
-  } catch (e) { sheetUI(e.message === 'wrong passphrase' ? 'The sheet said the passphrase is wrong.' : 'Could not save to the sheet. Your settings are still kept in this browser.'); }
+  } catch (e) { sheetUI(sheetErr(e)); }
 }
 function queueSheetSave() { if (!sheet) return; clearTimeout(sheetTimer); sheetUI('Changes not saved yet…'); sheetTimer = setTimeout(sheetSave, 2500); }
-$('sheet-form').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const url = $('sheet-url').value.trim(), key = $('sheet-key').value;
-  if (!URL_OK(url)) { sheetUI('That URL should start with https://script.google.com/macros/s/ and end with /exec.'); return; }
-  if (key.length < 6) { sheetUI('Use a passphrase of at least 6 characters.'); return; }
-  sheet = { url, key };
-  sheetUI('Checking the connection…');
-  try { await sheetGet(); } catch (err) { sheet = null; sheetUI(err.message === 'wrong passphrase' ? 'The sheet said the passphrase is wrong.' : 'Could not reach the sheet. Check the URL and that the web app allows Anyone.'); return; }
-  try { localStorage.setItem('dw-sheet', JSON.stringify(sheet)); } catch (err) {}
-  $('sheet-key').value = '';
+async function sheetConnect(key, fromForm) {
+  const url = data && data.sheetUrl;
+  if (!URL_OK(url)) { sheetUI('The sheet address is missing from the page.'); return; }
+  sheetUI('Connecting to your sheet…');
+  try { await sheetGet(url, key); } catch (e) {
+    if (e.message === 'wrong passphrase') { sheetKey = null; try { localStorage.removeItem('dw-sheet-key'); } catch (x) {} }
+    sheetUI(sheetErr(e)); return;
+  }
+  sheet = { url, key }; sheetKey = key;
+  try { localStorage.setItem('dw-sheet-key', key); } catch (x) {}
+  if (fromForm) $('sheet-key').value = '';
   await sheetLoad();
+}
+$('sheet-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const key = $('sheet-key').value;
+  if (key.length < 6) { sheetUI('Use a passphrase of at least 6 characters.'); return; }
+  sheetConnect(key, true);
 });
 $('sheet-save').addEventListener('click', () => { clearTimeout(sheetTimer); sheetSave(); });
 $('sheet-load').addEventListener('click', () => sheetLoad());
-$('sheet-off').addEventListener('click', () => { sheet = null; try { localStorage.removeItem('dw-sheet'); } catch (e) {} sheetUI(); });
+$('sheet-off').addEventListener('click', () => { sheet = null; sheetKey = null; try { localStorage.removeItem('dw-sheet-key'); } catch (e) {} sheetUI(); });
 sheetUI();
 $('mode-try').addEventListener('click', () => setMode('try'));
 $('mode-body').addEventListener('click', () => setMode('body'));
