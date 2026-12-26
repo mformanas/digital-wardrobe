@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261228j';
+const V = '20261228k';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -37,11 +37,17 @@ const controls = new OrbitControls(camera, canvas);
 window.dwView = { camera, get controls() { return controls; } };
 controls.target.set(0, 0.92, 0); controls.enableDamping = true; controls.minDistance = 1.2; controls.maxDistance = 7;
 controls.maxPolarAngle = Math.PI * 0.95; controls.update();
-const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-2, 4, 3); key.castShadow = true;
-key.shadow.mapSize.set(2048, 2048); key.shadow.camera.left = -1; key.shadow.camera.right = 1; key.shadow.camera.top = 2; key.shadow.camera.bottom = -0.2;
+const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-1.4, 4, 2.2); key.castShadow = true;
+// the shadow camera covers the whole platform and everything standing on it, so no shadow is cut off
+key.shadow.mapSize.set(2048, 2048); Object.assign(key.shadow.camera, { left: -1.6, right: 1.6, top: 1.6, bottom: -1.6, near: 0.5, far: 10 });
+key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.camera.updateProjectionMatrix();
 scene.add(key, new THREE.HemisphereLight(0xffffff, 0x8a8170, 0.6));
-const floor = new THREE.Mesh(new THREE.CircleGeometry(1.2, 64), new THREE.ShadowMaterial({ opacity: 0.22 }));
-floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+// a round platform the body stands on; its top is the floor level (y = 0)
+const PLAT_R = 0.62, PLAT_H = 0.05;
+const platform = new THREE.Mesh(new THREE.CylinderGeometry(PLAT_R, PLAT_R + 0.015, PLAT_H, 96), new THREE.MeshStandardMaterial({ color: 0xe9e6e1, roughness: 0.85 }));
+platform.position.y = -PLAT_H / 2; platform.receiveShadow = true; platform.castShadow = true; scene.add(platform);
+const floor = new THREE.Mesh(new THREE.CircleGeometry(2.4, 96), new THREE.ShadowMaterial({ opacity: 0.16 }));
+floor.rotation.x = -Math.PI / 2; floor.position.y = -PLAT_H; floor.receiveShadow = true; scene.add(floor);
 
 const loader = new GLTFLoader();
 const cache = {};
