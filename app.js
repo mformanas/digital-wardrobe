@@ -8,7 +8,7 @@ import { SimpleCloth } from './vendor/three-simplecloth.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227e';
+const V = '20261227f';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -346,10 +346,10 @@ async function clothOn(m, it) {
   const tee = m.userData.skinnedAll.find((sk) => sk.name === it.id) || m.userData.skinnedAll[0];
   const g = tee.geometry, P = g.attributes.position, n = P.count;
   // bake the body-follow offsets (morph targets) into the points, since the cloth reads plain skinned points
-  const bind = Float32Array.from(P.array), MA = g.morphAttributes.position.map((a) => a.array), names = Object.keys(tee.morphTargetDictionary);
+  const bind = Float32Array.from(P.array), MA = g.morphAttributes.position.map((a) => a.array), tdict = { ...tee.morphTargetDictionary }, names = Object.keys(tdict);
   const bake = (dict, inf) => {
     const pa = P.array; pa.set(bind);
-    names.forEach((k, t) => { const w = k === 'fit_base' ? 1 : (dict && dict[k] !== undefined ? inf[dict[k]] : 0); if (!w) return; const a = MA[tee.morphTargetDictionary[k]]; for (let i = 0; i < pa.length; i++) pa[i] += w * a[i]; });
+    names.forEach((k, t) => { const w = k === 'fit_base' ? 1 : (dict && dict[k] !== undefined ? inf[dict[k]] : 0); if (!w) return; const a = MA[tdict[k]]; for (let i = 0; i < pa.length; i++) pa[i] += w * a[i]; });
     P.needsUpdate = true;
   };
   bake(morphMesh.morphTargetDictionary, morphMesh.morphTargetInfluences);
