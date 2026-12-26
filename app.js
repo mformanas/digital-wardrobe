@@ -501,7 +501,7 @@ async function nedoOn(m, it) {
     drape.addPlane(new THREE.Vector3(0, 1, 0), -0.015);   // just under the platform top: hems rest there (a plane above the starting hem would throw the cloth)
     return drape;
   });
-  const drape = await drapeEngine; window.dwEngine = drape; window.dwStepDrapes = stepDrapes;
+  const drape = await drapeEngine; window.dwEngine = drape; window.dwStepDrapes = stepDrapes; window.dwStepRigs = stepRigs;
   const sk = m.userData.skinnedAll.find((q) => q.name === it.id) || m.userData.skinnedAll[0];
   const rest = new Float32Array(await fetch(bust(it.model.replace(/\.glb$/, '.rest.bin'))).then((r) => r.arrayBuffer()));
   const n = sk.geometry.attributes.position.count; if (rest.length !== n * 3) throw new Error('rest size');
