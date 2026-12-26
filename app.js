@@ -2,10 +2,13 @@ import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
+import { WebGPURenderer, PMREMGenerator as GPUPMREMGenerator } from 'three/webgpu';
+// three-simplecloth by bandinopla (MIT, see vendor/three-simplecloth.LICENSE): cloth on skinned meshes, on the GPU
+import { SimpleCloth } from './vendor/three-simplecloth.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227c';
+const V = '20261227d';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -19,13 +22,13 @@ const catImg = (x, side) => (version === 'photo' ? img(x.id, side) : `assets/cat
 
 /* ---------- 3D viewer ---------- */
 const canvas = $('view');
-const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
+const renderer = new WebGPURenderer({ canvas, antialias: true, alpha: true });
 renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.0;
 renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
-scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
+const rendererReady = renderer.init().then(() => { scene.environment = new GPUPMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; });
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
 camera.position.set(0, 1.05, 3.9);
 const controls = new OrbitControls(camera, canvas);
@@ -55,8 +58,9 @@ function resize() {
 const ro = new ResizeObserver(resize); ro.observe(canvas);
 let lastT = performance.now();
 const sims = [];   // live cloth on worn garments
+const cloths = [];   // garments simulated with three-simplecloth
 window.dwSims = sims;
-renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) || 0; lastT = t; stepRigs(dt); for (const q of sims) q.step(dt); controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) || 0; lastT = t; stepRigs(dt); for (const q of sims) q.step(dt); for (const c of cloths) c.cloth.update(dt); controls.update(); renderer.render(scene, camera); });
 
 /* ---------- poses ---------- */
 // Each body has a rig: bind frames from the scan pose, one local rotation per bone for each pose,
@@ -68,7 +72,7 @@ const _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _one = new THREE.Vecto
 function getRig(url) {
   if (!rigs[url]) rigs[url] = fetch(bust(url)).then((r) => r.json()).then((r) => {
     const n = r.bones.length, group = new THREE.Group(), bones = [];
-    for (let i = 0; i < n; i++) { const b = new THREE.Bone(); b.matrixAutoUpdate = false; group.add(b); bones.push(b); }
+    for (let i = 0; i < n; i++) { const b = new THREE.Bone(); b.name = r.bones[i].replace(/[.:]/g, ''); b.matrixAutoUpdate = false; group.add(b); bones.push(b); }
     scene.add(group);
     const q = (name) => (r.poses[name] || r.poses.relaxed).q.map((a) => new THREE.Quaternion(...a));
     const rig = { r, n, group, bones, skeleton: new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())),
@@ -332,6 +336,47 @@ async function attachSim(root, it, v1root) {
   return sim;
 }
 
+
+/* ---------- three-simplecloth on a worn garment ---------- */
+// The tee becomes cloth with the library: its shoulders and collar follow the body (white in the mask), the cloth frees up
+// towards the hem (red), and spheres stuck to the bones (torso, arms, hands) push it out.
+let tcol = null;
+async function clothOn(m, it) {
+  if (m.userData.cloth) { if (!cloths.includes(m.userData.cloth)) { cloths.push(m.userData.cloth); scene.add(m.userData.cloth.colliders); } return; }
+  const tee = m.userData.skinnedAll.find((sk) => sk.name === it.id) || m.userData.skinnedAll[0];
+  const g = tee.geometry, P = g.attributes.position, n = P.count;
+  // bake the body-follow offsets (morph targets) into the points, since the cloth reads plain skinned points
+  const bind = Float32Array.from(P.array), MA = g.morphAttributes.position.map((a) => a.array), names = Object.keys(tee.morphTargetDictionary);
+  const bake = (dict, inf) => {
+    const pa = P.array; pa.set(bind);
+    names.forEach((k, t) => { const w = k === 'fit_base' ? 1 : (dict && dict[k] !== undefined ? inf[dict[k]] : 0); if (!w) return; const a = MA[tee.morphTargetDictionary[k]]; for (let i = 0; i < pa.length; i++) pa[i] += w * a[i]; });
+    P.needsUpdate = true;
+  };
+  bake(morphMesh.morphTargetDictionary, morphMesh.morphTargetInfluences);
+  g.morphAttributes = {}; tee.morphTargetInfluences = undefined; tee.morphTargetDictionary = undefined; tee.userData.bake = bake;
+  // mask: green = 1 follows the body, 0 is free cloth
+  let top = -1e9; for (let i = 0; i < n; i++) top = Math.max(top, bind[i * 3 + 1]);
+  const col = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) { const drop = top - bind[i * 3 + 1]; const f = Math.pow(Math.min(1, Math.max(0, 1 - (drop - 0.05) / 0.32)), 1.5); col[i * 3] = 1; col[i * 3 + 1] = f; col[i * 3 + 2] = f; }
+  g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  // colliders: spheres placed at the bind pose, carried by their bone into the current pose
+  if (!tcol) tcol = await fetch(bust('data/tee_colliders.json')).then((r) => r.json());
+  const rig = rigs[data.rigMorph].value, group = new THREE.Group(); group.name = 'cloth-colliders';
+  scene.add(group);
+  const Mb = new THREE.Matrix4();
+  for (const [bone, x, y, z, rad] of tcol) {
+    const i = rig.r.bones.indexOf(bone); if (i < 0) continue;
+    const o = new THREE.Object3D(); Mb.multiplyMatrices(rig.G[i], rig.Bi[i]);
+    o.position.set(x, y, z).applyMatrix4(Mb); o.scale.setScalar(rad); o.userData.stickto = bone; group.add(o);
+  }
+  group.updateMatrixWorld(true);
+  tee.frustumCulled = false;
+  const cloth = SimpleCloth.onSkinnedMesh(tee, renderer, { collidersRoot: group, stiffness: 0.25, dampening: 0.96, colliderRadiusMultiplier: 1.08,
+    windPerSecond: new THREE.Vector3(0, 0, 0), gravityPerSecond: new THREE.Vector3(0, -9.8, 0) });
+  const rec = { root: m, cloth, colliders: group }; m.userData.cloth = rec; cloths.push(rec);
+  window.dwCloth = rec;
+}
+
 // Garments are draped on the first body (v1). To follow the adjustable body, each garment vertex is moved by the
 // difference between v1 and body v2 at its nearest body points, plus each body slider's own change there.
 // The file holds, per garment vertex, 4 v1 vertex indices, the 4 matching body-v2 vertex indices, then 4 weights (0-255).
@@ -355,7 +400,9 @@ function addFitTargets(g, n, buf, v1root, N = n, off = 0) {
 
 async function wear(slot) {
   const id = state[slot];
-  if (worn[slot]) { const k = sims.findIndex((q) => q.root === worn[slot]); if (k >= 0) sims.splice(k, 1); scene.remove(worn[slot]); worn[slot] = null; }
+  if (worn[slot]) { const k = sims.findIndex((q) => q.root === worn[slot]); if (k >= 0) sims.splice(k, 1);
+    const kc = cloths.findIndex((q) => q.root === worn[slot]); if (kc >= 0) { scene.remove(cloths[kc].colliders); cloths.splice(kc, 1); }
+    scene.remove(worn[slot]); worn[slot] = null; }
   const it = data.items.find((x) => x.id === id);
   if (!it || !it.model) return;
   $('loading').hidden = false; $('loading').textContent = `Loading ${it.name}…`;
@@ -368,6 +415,7 @@ async function wear(slot) {
       if (live && !sims.includes(m.userData.sim)) sims.push(m.userData.sim);
       if (it.sim && !m.userData.sim && !m.userData.skinned) { try { await attachSim(m, it, v1); live = true; } catch (e) { console.warn('live cloth', e); } }
       if (!live && !m.userData.sim) await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rigMorph, { fitUrl: it.model.replace(/\.glb$/, '.fit.bin'), v1 });
+      if (it.cloth === 'simplecloth') { await rendererReady; try { await clothOn(m, it); } catch (e) { console.warn('simplecloth', e); } }
       fitted = true;
     } catch (e) { console.warn('garment fit', e); }
     if (!fitted && !m.userData.skinned) { try { await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rig); } catch (e) {} }
@@ -435,7 +483,10 @@ function applyWidths() {
     for (const s of ['top', 'bottom']) {
       const gm = worn[s]; if (!gm || !gm.userData.fit || !gm.userData.skinnedAll) continue;
       gm.position.y = -ground;
-      for (const sk of gm.userData.skinnedAll) for (const [k, i] of Object.entries(dict)) { const j = sk.morphTargetDictionary[k]; if (j !== undefined) sk.morphTargetInfluences[j] = inf[i]; }
+      for (const sk of gm.userData.skinnedAll) {
+        if (sk.userData.bake) { sk.userData.bake(dict, inf); continue; }
+        for (const [k, i] of Object.entries(dict)) { const j = sk.morphTargetDictionary[k]; if (j !== undefined) sk.morphTargetInfluences[j] = inf[i]; }
+      }
     }
   }
   est = { lb: Math.round(kg * 2.20462), inch: Math.round(waist / 2.54 * 10) / 10 };

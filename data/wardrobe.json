@@ -16,7 +16,7 @@
    "model": "assets/models/tee-purple.glb",
    "catalog": "hanger",
    "catalogModel": "assets/models/tee-purple_hanger.glb",
-   "sim": true
+   "cloth": "simplecloth"
   },
   {
    "id": "tee-black",
