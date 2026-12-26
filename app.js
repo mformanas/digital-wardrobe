@@ -8,7 +8,7 @@ import { SimpleCloth } from './vendor/three-simplecloth.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227d';
+const V = '20261227e';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -420,7 +420,7 @@ async function wear(slot) {
     } catch (e) { console.warn('garment fit', e); }
     if (!fitted && !m.userData.skinned) { try { await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rig); } catch (e) {} }
     if (state[slot] === id) { worn[slot] = m; scene.add(m); showBodies(); applyWidths(); }
-  } catch (e) { $('loading').textContent = 'Could not load this 3D garment.'; return; }
+  } catch (e) { console.error('wear', e); window.dwErr = String(e && e.stack || e); $('loading').textContent = 'Could not load this 3D garment.'; return; }
   $('loading').hidden = true;
   updateNote();
 }
