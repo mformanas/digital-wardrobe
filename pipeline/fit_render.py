@@ -1,7 +1,13 @@
 import bpy, sys, math, os
 a = sys.argv[sys.argv.index('--') + 1:]; BL, OUT = a[0], a[1]; W='/home/user/work'
 bpy.ops.wm.open_mainfile(filepath=BL); sc = bpy.context.scene
-bpy.ops.import_scene.gltf(filepath=f'{W}/body/manas_body_apose.glb')
+if os.environ.get('BODYNPZ'):
+    import numpy as np; _b = np.load(os.environ['BODYNPZ']); me = bpy.data.meshes.new('body'); me.from_pydata(_b['body'].tolist(), [], _b['bodyF'].tolist()); me.update()
+    for p_ in me.polygons: p_.use_smooth = True
+    ob_ = bpy.data.objects.new('body', me); sc.collection.objects.link(ob_)
+    mt_ = bpy.data.materials.new('skin'); mt_.use_nodes = True; mt_.node_tree.nodes['Principled BSDF'].inputs['Base Color'].default_value = (0.55, 0.33, 0.24, 1); me.materials.append(mt_)
+else:
+    bpy.ops.import_scene.gltf(filepath=f'{W}/body/manas_body_apose.glb')
 for o in sc.objects:
     if o.type=='MESH' and o.name not in [x for x in bpy.data.objects.keys() if x.startswith('tee')]:
         pass

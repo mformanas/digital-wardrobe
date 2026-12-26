@@ -10,8 +10,11 @@ from scipy.spatial import cKDTree
 cfg = P['cfg']; info = P['info']
 BI = json.load(open(f'{W}/body/body_info.json'))['bone_heads']
 bl = lambda k: np.array([BI[k][0], -BI[k][2], BI[k][1]])
-body = tm.load(f'{W}/body/manas_body_apose.glb', force='mesh', process=False)
-BV = np.c_[body.vertices[:, 0], -body.vertices[:, 2], body.vertices[:, 1]].astype(np.float32); BF = np.asarray(body.faces, np.int32)
+if os.environ.get('INITNPZ'):
+    _I = np.load(os.environ['INITNPZ']); BV = _I['body'].astype(np.float32); BF = _I['bodyF'].astype(np.int32)
+else:
+    body = tm.load(f'{W}/body/manas_body_apose.glb', force='mesh', process=False)
+    BV = np.c_[body.vertices[:, 0], -body.vertices[:, 2], body.vertices[:, 1]].astype(np.float32); BF = np.asarray(body.faces, np.int32)
 def arm_rot(XY):
     X, Y = XY[:, 0].copy(), XY[:, 1].copy(); hwT = cfg['width_cm'] / 2
     for side in ('-1', '1'):
@@ -36,8 +39,11 @@ def panel_init(key, m, Q):
     Qm = lo + (Q - qlo) / (qhi - qlo) * (hi - lo)
     li = LinearNDInterpolator(pat, OV[m]); out = li(Qm); bad = np.isnan(out[:, 0])
     out[bad] = NearestNDInterpolator(pat, OV[m])(Qm[bad]); return out
-pf3 = panel_init('uvF', ouv[:, 0] < 0.5, X); pb3 = panel_init('uvB', ouv[:, 0] >= 0.5, Xb)
-verts = np.zeros((nxt, 3)); verts[:N] = pf3; verts[bmap[~issew]] = pb3[~issew]; verts[sew] = 0.5 * (pf3[sew] + pb3[sew])
+if os.environ.get('INITNPZ'):
+    verts = _I['V'].astype(float).copy(); assert len(verts) == nxt
+else:
+    pf3 = panel_init('uvF', ouv[:, 0] < 0.5, X); pb3 = panel_init('uvB', ouv[:, 0] >= 0.5, Xb)
+    verts = np.zeros((nxt, 3)); verts[:N] = pf3; verts[bmap[~issew]] = pb3[~issew]; verts[sew] = 0.5 * (pf3[sew] + pb3[sew])
 # push anything inside the body back out along the body normal
 bm = tm.Trimesh(BV, BF, process=False); VN = bm.vertex_normals
 dI, nI = cKDTree(BV).query(verts); off = np.einsum('ij,ij->i', verts - BV[nI], VN[nI])

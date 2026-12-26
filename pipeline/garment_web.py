@@ -26,6 +26,9 @@ def top4(acc):
     o = np.argsort(-acc, 1)[:, :4]; w = np.take_along_axis(acc, o, 1); w /= np.maximum(w.sum(1, keepdims=True), 1e-12); return o, w
 def q255(w):
     w = np.round(w * 255).astype(np.int32); w[np.arange(len(w)), w.argmax(1)] += 255 - w.sum(1); return w.astype(np.uint8)
+import os
+WTS = np.load(os.environ['WEIGHTS']) if os.environ.get('WEIGHTS') else None
+WT_TREE = cKDTree(WTS['V']) if WTS is not None else None
 SI, SW, FA, FB, FW = [], [], [], [], []
 for name in order:
     node = [n for n in s.graph.nodes_geometry if n == name][0]
@@ -39,7 +42,10 @@ for name in order:
         for j in range(4): np.add.at(acc, (np.arange(n), I4[nn[:, k], j]), wd[:, k] * W4[nn[:, k], j])
     Wk = (Pm @ acc) / cnt
     for _ in range(25): Wk = 0.5 * Wk + 0.5 * (M @ Wk)
-    o, w = top4(Wk[key]); SI.append(o); SW.append(w)
+    o, w = top4(Wk[key])
+    if WTS is not None:     # use the weights the drape was un-posed with, from the nearest drape point
+        _, j = WT_TREE.query(Vg); o, w = WTS['idx'][j], WTS['w'][j]
+    SI.append(o); SW.append(w)
     # fit: 4 nearest body points, smoothed the same way
     d, nn8 = tree.query(Vg, k=8); w8 = 1 / np.maximum(d, 2e-3) ** 2; w8 /= w8.sum(1, keepdims=True)
     C = sp.csr_matrix((w8.ravel(), (np.repeat(np.arange(n), 8), nn8.ravel())), shape=(n, len(V1)))
