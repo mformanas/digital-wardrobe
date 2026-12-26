@@ -498,7 +498,7 @@ async function nedoOn(m, it) {
     drapeTorso = torso;
     const body = drape.addMesh(morphMesh, { margin: 0.006, triangles: (a, b, c) => !(drapeHandsOff && (drapeHand[a] || drapeHand[b] || drapeHand[c])) });
     body.vertexMargin = hand; drapeHand = hand;
-    drape.addPlane(new THREE.Vector3(0, 1, 0), 0.002);   // the platform top: hems rest on it
+    drape.addPlane(new THREE.Vector3(0, 1, 0), -0.015);   // just under the platform top: hems rest there (a plane above the starting hem would throw the cloth)
     return drape;
   });
   const drape = await drapeEngine; window.dwEngine = drape; window.dwStepDrapes = stepDrapes;
@@ -669,6 +669,9 @@ async function nedoOn(m, it) {
     : { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 };   // cotton jersey
   const cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006, material: fabric });
   mesh.userData.slot = it.slot;
+  mesh.material = mesh.material.clone();
+  if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.5, 0.5); mesh.material.roughness = 0.92; }
+  else { mesh.material.polygonOffset = true; mesh.material.polygonOffsetFactor = -1.5; mesh.material.polygonOffsetUnits = -6; }   // the tee wins where it meets the jeans' waistband
   // near the neckline the cloth eases into the shape the collar band follows: full at the neck edge, fading out over 1.5 cm,
   // so the band and the cloth meet cleanly with no ridge and no cloth poking over the collar
   const band = [], bandW = [];
@@ -710,7 +713,7 @@ async function nedoOn(m, it) {
   m.userData.drape = rec; drapes.push(rec); window.dwDrape = rec; (window.dwDrapes ||= {})[it.slot] = rec;
   // the tee is drawn over the jeans wherever both are, so it always reads as worn on top
   const meshes = drapes.map((d) => d.mesh).sort((a, b) => (a.userData.slot === 'bottom' ? -1 : 1) - (b.userData.slot === 'bottom' ? -1 : 1));
-  if (meshes.length > 1) { for (const q of meshes) q.material = q.material.clone(); layerGarments(meshes); }
+  if (meshes.length > 1) layerGarments(meshes);
 }
 function stepDrapes(dt) {
   if (!drapes.length || drapeBusy || !drapeEngine) return;
