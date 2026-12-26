@@ -543,7 +543,7 @@ async function nedoOn(m, it) {
     }
     if (it.slot === 'top') { // close the notches in the neckline behind each shoulder: one or two points where the edge dips 1-3 cm and comes back up
       let faces = Array.from(sk.geometry.index.array); w = weldR(); let added = 0, best = null, dir = null; const tips = [];
-      for (let pass = 0; pass < 6; pass++) {
+      for (let pass = 0; pass < 10; pass++) {
         dir = new Map(); // directed welded edge
         for (let t = 0; t < faces.length; t += 3) for (let c = 0; c < 3; c++) { const a = faces[t + c], b = faces[t + (c + 1) % 3]; dir.set(w[a] + '>' + w[b], 1); }
         const bad = new Map(); for (const [k] of dir) { const [a, b] = k.split('>').map(Number); if (!dir.has(b + '>' + a)) { (bad.get(a) || bad.set(a, []).get(a)).push(b); (bad.get(b) || bad.set(b, []).get(b)).push(a); } }
@@ -553,9 +553,12 @@ async function nedoOn(m, it) {
           let y = 0; for (const q of loop) y += bpos.getY(q); y /= loop.length; if (loop.length > 8 && y > bestY) { bestY = y; best = loop; } }
         if (!best) break;
         const L = best.length, at = (i) => best[((i % L) + L) % L], Y = (i) => bpos.getY(at(i));
-        let found = false;
+        let found = false; let ccx = 0, ccz = 0; for (const q of best) { ccx += bpos.getX(q); ccz += bpos.getZ(q); } ccx /= L; ccz /= L;
+        const ANG = (i) => Math.atan2(bpos.getX(at(i)) - ccx, bpos.getZ(at(i)) - ccz), dA = (x, y) => { let d = y - x; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; return d; };
         for (let i = 0; i < L && !found; i++) {
-          if (Y(i) < Math.min(Y(i - 1), Y(i + 1)) - 0.01) {   // one point
+          // a point where the edge turns back on itself round the neck and sits lower: a fold at a seam
+          const back = dA(ANG(i - 1), ANG(i)) * dA(ANG(i), ANG(i + 1)) < 0 && Y(i) < Math.max(Y(i - 1), Y(i + 1)) - 0.005;
+          if (back || Y(i) < Math.min(Y(i - 1), Y(i + 1)) - 0.01) {   // one point
             const a = at(i - 1), t = at(i), b = at(i + 1);
             if (dir.has(a + '>' + t)) faces.push(t, a, b); else faces.push(a, t, b);
             tips.push([a, t, b, 0.5]); found = true;
@@ -643,7 +646,7 @@ async function nedoOn(m, it) {
       let Ps = P.map((q) => q.clone()); for (let it = 0; it < 6; it++) Ps = Ps.map((q, i) => q.clone().multiplyScalar(0.5).addScaledVector(Ps[(i + 1) % m], 0.25).addScaledVector(Ps[(i - 1 + m) % m], 0.25));
       for (let i = 0; i < m; i++) Ps[i].y = Math.max(Ps[i].y, P[i].y);
       // where the tee's edge folds back on itself at a seam, the band's bottom reaches down to the lowest point nearby, covering the fold
-      const lowY = P.map((q, i) => { let y = q.y; for (let d = -5; d <= 5; d++) y = Math.min(y, P[(i + d + m) % m].y - 0.008 * (1 - Math.abs(d) / 6)); return y; });
+      const lowY = P.map((q, i) => { let y = q.y; for (let d = -2; d <= 2; d++) y = Math.min(y, P[(i + d + m) % m].y); return y; });
       const nrm = L.map((a) => new THREE.Vector3(NN.getX(a), NN.getY(a), NN.getZ(a)).normalize());
       for (let i = 0; i < m; i++) { const out = new THREE.Vector3(P[i].x - c.x, 0, P[i].z - c.z).normalize(); if (nrm[i].dot(out) < 0) nrm[i].negate(); }
       let dirs = L.map((a, i) => { const inner = [...nbr.get(a)].filter((b) => !nset.has(b)); const q = new THREE.Vector3();
