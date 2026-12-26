@@ -670,7 +670,7 @@ async function nedoOn(m, it) {
   const cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006, material: fabric });
   mesh.userData.slot = it.slot;
   mesh.material = mesh.material.clone();
-  if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.5, 0.5); mesh.material.roughness = 0.92; }
+  if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.12, 0.12); mesh.material.roughness = 0.92; }
   else { mesh.material.polygonOffset = true; mesh.material.polygonOffsetFactor = -1.5; mesh.material.polygonOffsetUnits = -6; }   // the tee wins where it meets the jeans' waistband
   // near the neckline the cloth eases into the shape the collar band follows: full at the neck edge, fading out over 1.5 cm,
   // so the band and the cloth meet cleanly with no ridge and no cloth poking over the collar
@@ -683,6 +683,16 @@ async function nedoOn(m, it) {
     const P = mesh.geometry.attributes.position;
     for (let k = 0; k < band.length; k++) { const i = band[k], w = bandW[k]; skinnedWorld(i, sv);
       P.setXYZ(i, P.getX(i) + (sv.x - P.getX(i)) * w, P.getY(i) + (sv.y - P.getY(i)) * w, P.getZ(i) + (sv.z - P.getZ(i)) * w); }
+    if (it.slot === 'bottom') {   // where the tee hangs over the jeans, draw the jeans' top a little in, so the tee always covers it
+      const top = drapes.find((d) => d.mesh !== mesh && d.mesh.visible && d.mesh.userData.slot === 'top');
+      if (top) {
+        const T = top.mesh.geometry.attributes.position; let hem = 1e9; for (let i = 0; i < T.count; i += 3) hem = Math.min(hem, T.getY(i));
+        let cx = 0, cz = 0; for (const a of neck) { skinnedWorld(a, sv); cx += sv.x; cz += sv.z; } cx /= neck.length; cz /= neck.length;
+        for (let i = 0; i < P.count; i++) { const y = P.getY(i), t = Math.min(1, Math.max(0, (y - hem - 0.004) / 0.025)); if (!t) continue;
+          const dx = P.getX(i) - cx, dz = P.getZ(i) - cz, r = Math.hypot(dx, dz) || 1, k = Math.max(0, 1 - 0.013 * t * t * (3 - 2 * t) / r);
+          P.setXYZ(i, cx + dx * k, y, cz + dz * k); }
+      }
+    }
     P.needsUpdate = true; mesh.geometry.computeVertexNormals();
   };
   window.dwBand = band.length;
