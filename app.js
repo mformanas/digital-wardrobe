@@ -642,6 +642,8 @@ async function nedoOn(m, it) {
       // the band's top follows an evenly curving line round the neck; where the tee's edge dips at a shoulder seam the band reaches down to it
       let Ps = P.map((q) => q.clone()); for (let it = 0; it < 6; it++) Ps = Ps.map((q, i) => q.clone().multiplyScalar(0.5).addScaledVector(Ps[(i + 1) % m], 0.25).addScaledVector(Ps[(i - 1 + m) % m], 0.25));
       for (let i = 0; i < m; i++) Ps[i].y = Math.max(Ps[i].y, P[i].y);
+      // where the tee's edge folds back on itself at a seam, the band's bottom reaches down to the lowest point nearby, covering the fold
+      const lowY = P.map((q, i) => { let y = q.y; for (let d = -3; d <= 3; d++) y = Math.min(y, P[(i + d + m) % m].y); return y; });
       const nrm = L.map((a) => new THREE.Vector3(NN.getX(a), NN.getY(a), NN.getZ(a)).normalize());
       for (let i = 0; i < m; i++) { const out = new THREE.Vector3(P[i].x - c.x, 0, P[i].z - c.z).normalize(); if (nrm[i].dot(out) < 0) nrm[i].negate(); }
       let dirs = L.map((a, i) => { const inner = [...nbr.get(a)].filter((b) => !nset.has(b)); const q = new THREE.Vector3();
@@ -652,7 +654,8 @@ async function nedoOn(m, it) {
       const K = 5, BANDH = 0.022, OVL = 0.006, pos = [], uv = [], idx = [], src = [];
       const seg = P.map((q, i) => q.distanceTo(P[(i + 1) % m])); let acc = 0; const arc = seg.map((x) => { const a0 = acc; acc += x; return a0; });
       for (let k = 0; k <= K; k++) for (let i = 0; i <= m; i++) { const j = i % m, f = k / K;
-        const lo = P[j].clone().addScaledVector(dirs[j], -OVL).addScaledVector(nrm[j], 0.005), hi = Ps[j].clone().addScaledVector(dirs[j], BANDH).addScaledVector(nrm[j], 0.002);
+        const lo = P[j].clone().addScaledVector(dirs[j], -OVL).addScaledVector(nrm[j], 0.005); lo.y = Math.min(lo.y, lowY[j] - OVL);
+        const hi = Ps[j].clone().addScaledVector(dirs[j], BANDH).addScaledVector(nrm[j], 0.002);
         const q = lo.lerp(hi, f);
         pos.push(q.x, q.y, q.z); uv.push((i < m ? arc[j] : acc) / 0.04, f); src.push(L[j]); }
       for (let k = 0; k < K; k++) for (let i = 0; i < m; i++) { const a = k * (m + 1) + i, b = a + 1, d = a + (m + 1), e = d + 1; idx.push(a, b, e, a, e, d); }
