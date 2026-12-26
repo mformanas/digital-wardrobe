@@ -891,8 +891,8 @@ function buildHair() {
     let b1 = rnd(), b2 = rnd(); if (b1 + b2 > 1) { b1 = 1 - b1; b2 = 1 - b2; }
     const [i, j, k] = faces[lo], b0 = 1 - b1 - b2, mix = (M) => M.get(i) * b0 + M.get(j) * b1 + M.get(k) * b2;
     const t = mix(tt), top = mix(topM), f = mix(front);
-    const len = (0.022 + 0.032 * top + 0.012 * rnd()) * (0.4 + 0.6 * t), rad = 0.004 + 0.004 * rnd(), turns = 0.9 + 0.8 * rnd(), ph = rnd() * 6.2832;
-    const lift = 0.35 + 0.55 * top, fall = 0.2 + 0.6 * (1 - top) + (f > 0.8 && t < 0.4 ? 0.35 : 0), jx = (rnd() - 0.5) * 0.6, jz = (rnd() - 0.5) * 0.6 + 0.2 * top;
+    const len = (0.02 + 0.022 * top + 0.01 * rnd()) * (0.45 + 0.55 * t), rad = 0.004 + 0.004 * rnd(), turns = 0.9 + 0.8 * rnd(), ph = rnd() * 6.2832;
+    const lift = 0.3 + 0.3 * top, fall = 0.35 + 0.55 * (1 - top) + (f > 0.8 && t < 0.4 ? 0.35 : 0), jx = (rnd() - 0.5) * 0.45, jz = (rnd() - 0.5) * 0.45 + 0.35 * top;
     for (let m = 0; m < PER; m++) { const q = c * PER + m, a = rnd() * 6.2832, d = 0.0035 * Math.sqrt(rnd());
       st.face[q] = lo; st.b0[q] = b0; st.b1[q] = b1; st.ox[q] = Math.cos(a) * d; st.oy[q] = Math.sin(a) * d;
       st.len[q] = len * (0.85 + 0.3 * rnd()); st.rad[q] = rad * (0.85 + 0.3 * rnd()); st.turns[q] = turns * (0.92 + 0.16 * rnd()); st.ph[q] = ph + (rnd() - 0.5) * 0.5;
@@ -903,7 +903,7 @@ function buildHair() {
   for (let k = 0; k < scalp.length; k++) col.set([0.35, 0.33, 0.32], k * 3);
   let vo = scalp.length;
   for (let q = 0; q < S; q++) {
-    const sh = 0.55 + 0.35 * rnd();
+    const sh = 0.42 + 0.3 * rnd();
     for (let k = 0; k <= HAIR_SEG; k++) { const c = sh * (0.65 + 0.45 * k / HAIR_SEG); col.set([c, c * 0.95, c * 0.9], (vo + 2 * k) * 3); col.set([c, c * 0.95, c * 0.9], (vo + 2 * k + 1) * 3); }
     for (let k = 0; k < HAIR_SEG; k++) { const a0 = vo + 2 * k; idx.push(a0, a0 + 1, a0 + 3, a0, a0 + 3, a0 + 2); }
     vo += VS;
@@ -911,7 +911,7 @@ function buildHair() {
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
   const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4); for (let k = 0; k < nv; k++) { si[k * 4] = headIdx; sw[k * 4] = 1; }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-  const mat = new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.45, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x120e0c, roughness: 0.58, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
   hairMesh = new THREE.SkinnedMesh(geo, mat); hairMesh.name = 'hair'; hairMesh.castShadow = true; hairMesh.frustumCulled = false;
   hairMesh.position.copy(morphMesh.position); hairMesh.quaternion.copy(morphMesh.quaternion); hairMesh.scale.copy(morphMesh.scale);
   hairMesh.bind(rig.skeleton, new THREE.Matrix4()); morphMesh.parent.add(hairMesh);
