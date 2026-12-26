@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227v';
+const V = '20261227w';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -481,6 +481,17 @@ async function nedoOn(m, it) {
   updateHandsOff(drape);
   const geo = sk.geometry.clone(); geo.morphAttributes = {}; geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
   geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(rest), 3));
+  { // a few sliver triangles at the shoulder seam share an edge three ways; drop the smallest so the cloth is a clean surface
+    const ix = geo.index.array, rk = (i) => `${Math.round(rest[i * 3] * 1e5)},${Math.round(rest[i * 3 + 1] * 1e5)},${Math.round(rest[i * 3 + 2] * 1e5)}`;
+    const wid = new Map(), w = new Int32Array(n); for (let i = 0; i < n; i++) { const k = rk(i); if (!wid.has(k)) wid.set(k, i); w[i] = wid.get(k); }
+    const area = (t) => { const a = ix[t] * 3, b = ix[t + 1] * 3, c = ix[t + 2] * 3;
+      const ux = rest[b] - rest[a], uy = rest[b + 1] - rest[a + 1], uz = rest[b + 2] - rest[a + 2], vx = rest[c] - rest[a], vy = rest[c + 1] - rest[a + 1], vz = rest[c + 2] - rest[a + 2];
+      return Math.hypot(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx); };
+    const ef = new Map(); for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = w[ix[t + c]], b = w[ix[t + (c + 1) % 3]], k = a < b ? a + '_' + b : b + '_' + a; (ef.get(k) || ef.set(k, []).get(k)).push(t); }
+    const drop = new Set(); for (const fs of ef.values()) if (fs.length > 2) fs.sort((x, y) => area(y) - area(x)).slice(2).forEach((t) => drop.add(t));
+    if (drop.size) { const keep = []; for (let t = 0; t < ix.length; t += 3) if (!drop.has(t)) keep.push(ix[t], ix[t + 1], ix[t + 2]); geo.setIndex(keep); }
+    window.dwDropped = drop.size;
+  }
   const mesh = new THREE.Mesh(geo, sk.material); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = it.id + '-cloth';
   scene.add(mesh); mesh.updateMatrixWorld(true);
   const cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006,
