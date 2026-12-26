@@ -607,17 +607,8 @@ async function nedoOn(m, it) {
     let y = 0; for (const a of loop) y += bp.getY(a); y /= loop.length;
     if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; } }
   const pinW = new Set(neck); for (const a of neck) for (const b of nbr.get(a)) pinW.add(b);
-  // and the inner leg, crotch to knee, follows the legs: free, it gets squeezed between the thighs as they pass and blows up
-  if (it.slot === 'bottom') {
-    const yTop = neckY - 0.25, yBot = yTop - 0.38, bins = new Map(), bin = (y) => Math.floor(y / 0.02);
-    for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; const b = bin(y), ax = Math.abs(bp.getX(i)); if (!(bins.get(b) <= ax)) bins.set(b, ax); }
-    for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; if (Math.abs(bp.getX(i)) < bins.get(bin(y)) + 0.03) pinW.add(weld[i]); }
-    // and a sparse net of points over the hips and thighs, one every 5 cm, follows the legs: a knee swinging forward can then
-    // never push through the front of the leg. Between them, and all of the lower leg, the denim moves freely
-    const cell = new Set(), yNet = neckY - 0.5;
-    for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yNet || y > neckY - 0.04) continue;
-      const key = `${Math.floor(bp.getX(i) / 0.05)},${Math.floor(y / 0.05)},${Math.floor(bp.getZ(i) / 0.05)}`; if (cell.has(key)) continue; cell.add(key); pinW.add(weld[i]); }
-  }
+  // (the inner leg and thighs used to be held to the fitted shape; with small time steps the cloth no longer needs that, and
+  //  the fitted shape itself cuts into a thigh lifted mid-stride, which pulled the leg through the denim)
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
   window.dwPins = pins.length;
   { // smooth the neck weights of the collar band and the tee near the neckline
@@ -810,7 +801,7 @@ function stepDrapes(dt) {
     // if a cloth ever flies apart (it can on the first step after a big pose change), start it again from the body
     if (++strayCount % 5 === 0) for (const d of drapes) { if (!d.mesh.visible) continue; const far = d.strayed(); window.dwStray = far;
       const G = d.item ? gset(d.item.id) : { size: 0, len: 0 };   // a bigger or longer garment sits further from its fitted shape
-      if (!(far < 0.3 + 0.08 * Math.abs(G.size) + 0.015 * Math.abs(G.len))) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
+      if (!(far < 0.65 + 0.08 * Math.abs(G.size) + 0.015 * Math.abs(G.len))) { /* a dragging hem can trail 35 cm behind the foot: that's fine */ d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
 }
 
 /* ---------- three-simplecloth on a worn garment ---------- */
