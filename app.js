@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261228d';
+const V = '20261228e';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -604,7 +604,7 @@ async function nedoOn(m, it) {
       if (!sk.geometry.attributes.normal) sk.geometry.computeVertexNormals();
       const NN = sk.geometry.attributes.normal;
       let P = Pp.map((q) => q.clone());
-      for (let it = 0; it < 6; it++) P = P.map((q, i) => q.clone().multiplyScalar(0.5).addScaledVector(P[(i + 1) % m], 0.25).addScaledVector(P[(i - 1 + m) % m], 0.25));
+      for (let it = 0; it < 1; it++) P = P.map((q, i) => q.clone().multiplyScalar(0.5).addScaledVector(P[(i + 1) % m], 0.25).addScaledVector(P[(i - 1 + m) % m], 0.25));
       const nrm = L.map((a) => new THREE.Vector3(NN.getX(a), NN.getY(a), NN.getZ(a)).normalize());
       for (let i = 0; i < m; i++) { const out = new THREE.Vector3(P[i].x - c.x, 0, P[i].z - c.z).normalize(); if (nrm[i].dot(out) < 0) nrm[i].negate(); }
       let dirs = L.map((a, i) => { const inner = [...nbr.get(a)].filter((b) => !nset.has(b)); const q = new THREE.Vector3();
@@ -615,7 +615,7 @@ async function nedoOn(m, it) {
       const K = 5, BANDH = 0.022, OVL = 0.006, pos = [], uv = [], idx = [], src = [];
       const seg = P.map((q, i) => q.distanceTo(P[(i + 1) % m])); let acc = 0; const arc = seg.map((x) => { const a0 = acc; acc += x; return a0; });
       for (let k = 0; k <= K; k++) for (let i = 0; i <= m; i++) { const j = i % m, f = k / K;
-        const q = P[j].clone().addScaledVector(dirs[j], (BANDH + OVL) * f - OVL).addScaledVector(nrm[j], 0.0035 * (1 - f) + 0.0015 * f);
+        const q = P[j].clone().addScaledVector(dirs[j], (BANDH + OVL) * f - OVL).addScaledVector(nrm[j], 0.005 * (1 - f) + 0.002 * f);
         pos.push(q.x, q.y, q.z); uv.push((i < m ? arc[j] : acc) / 0.04, f); src.push(L[j]); }
       for (let k = 0; k < K; k++) for (let i = 0; i < m; i++) { const a = k * (m + 1) + i, b = a + 1, d = a + (m + 1), e = d + 1; idx.push(a, b, e, a, e, d); }
       const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
