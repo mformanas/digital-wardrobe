@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227y';
+const V = '20261227z';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -544,6 +544,20 @@ async function nedoOn(m, it) {
   scene.add(mesh); mesh.updateMatrixWorld(true);
   const cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006,
     material: { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 } });
+  // near the neckline the cloth eases into the shape the collar band follows: full at the neck edge, fading out over 4 cm,
+  // so the band and the cloth meet cleanly with no ridge and no cloth poking over the collar
+  const band = [], bandW = [];
+  for (let i = 0; i < n; i++) { let d = 1e9; for (let j = 0; j < neck.length; j++) { const a = neck[j]; d = Math.min(d, (bp.getX(i) - bp.getX(a)) ** 2 + (bp.getY(i) - bp.getY(a)) ** 2 + (bp.getZ(i) - bp.getZ(a)) ** 2); }
+    d = Math.sqrt(d); if (d < 0.04) { const t = 1 - d / 0.04; band.push(i); bandW.push(t * t * (3 - 2 * t)); } }
+  const write0 = cloth.write.bind(cloth), sv = new THREE.Vector3();
+  cloth.write = (positions) => {
+    write0(positions);
+    const P = mesh.geometry.attributes.position;
+    for (let k = 0; k < band.length; k++) { const i = band[k], w = bandW[k]; skinnedWorld(i, sv);
+      P.setXYZ(i, P.getX(i) + (sv.x - P.getX(i)) * w, P.getY(i) + (sv.y - P.getY(i)) * w, P.getZ(i) + (sv.z - P.getZ(i)) * w); }
+    P.needsUpdate = true; mesh.geometry.computeVertexNormals();
+  };
+  window.dwBand = band.length;
   sk.visible = false;
   let busy = false, snap = false;
   const rec = { root: m, mesh, cloth, get busy() { return busy; },
