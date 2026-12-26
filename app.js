@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261228a';
+const V = '20261228b';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -489,6 +489,38 @@ async function nedoOn(m, it) {
   const sk = m.userData.skinnedAll.find((q) => q.name === it.id) || m.userData.skinnedAll[0];
   const rest = new Float32Array(await fetch(bust(it.model.replace(/\.glb$/, '.rest.bin'))).then((r) => r.arrayBuffer()));
   const n = sk.geometry.attributes.position.count; if (rest.length !== n * 3) throw new Error('rest size');
+  { // mend the shoulder seam beside the collar: a tiny 3-point hole and the folded slivers round it. Close the hole, then smooth
+    // that spot in both the bind shape (what the tee is skinned from) and the rest shape (what the cloth wants to be)
+    const bpos = sk.geometry.attributes.position, ix = sk.geometry.index;
+    const rk = (i) => `${Math.round(rest[i * 3] * 1e5)},${Math.round(rest[i * 3 + 1] * 1e5)},${Math.round(rest[i * 3 + 2] * 1e5)}`;
+    const weldR = () => { const m = new Map(), w = new Int32Array(n); for (let i = 0; i < n; i++) { const k = rk(i); if (!m.has(k)) m.set(k, i); w[i] = m.get(k); } return w; };
+    let w = weldR(); const ec = new Map();
+    for (let t = 0; t < ix.count; t += 3) for (let c = 0; c < 3; c++) { const a = w[ix.getX(t + c)], b = w[ix.getX(t + (c + 1) % 3)], k = a < b ? a + '_' + b : b + '_' + a; ec.set(k, (ec.get(k) || 0) + 1); }
+    const badj = new Map(); for (const [k, c] of ec) if (c === 1) { const [a, b] = k.split('_').map(Number); (badj.get(a) || badj.set(a, []).get(a)).push(b); (badj.get(b) || badj.set(b, []).get(b)).push(a); }
+    const seen = new Set(), spots = [];
+    for (const st of badj.keys()) { if (seen.has(st)) continue; const loop = [], q = [st]; seen.add(st);
+      while (q.length) { const a = q.pop(); loop.push(a); for (const b of badj.get(a)) if (!seen.has(b)) { seen.add(b); q.push(b); } }
+      if (loop.length < 8) spots.push(loop); }
+    const groupOf = (set) => { const ids = []; for (let i = 0; i < n; i++) if (set.has(w[i])) ids.push(i); return ids; };
+    const centres = [];
+    for (const loop of spots) { const ids = groupOf(new Set(loop)); const r = [0, 0, 0], b = [0, 0, 0];
+      for (const i of ids) for (let c = 0; c < 3; c++) { r[c] += rest[i * 3 + c] / ids.length; b[c] += bpos.getComponent(i, c) / ids.length; }
+      for (const i of ids) { for (let c = 0; c < 3; c++) rest[i * 3 + c] = r[c]; bpos.setXYZ(i, b[0], b[1], b[2]); }
+      centres.push(r); }
+    if (centres.length) {
+      w = weldR();
+      const keep = []; for (let t = 0; t < ix.count; t += 3) { const a = w[ix.getX(t)], b = w[ix.getX(t + 1)], c = w[ix.getX(t + 2)]; if (a !== b && b !== c && a !== c) keep.push(ix.getX(t), ix.getX(t + 1), ix.getX(t + 2)); }
+      sk.geometry.setIndex(keep);
+      const nbr = new Map(); for (let t = 0; t < keep.length; t += 3) for (let c = 0; c < 3; c++) { const a = w[keep[t + c]], b = w[keep[t + (c + 1) % 3]]; (nbr.get(a) || nbr.set(a, new Set()).get(a)).add(b); (nbr.get(b) || nbr.set(b, new Set()).get(b)).add(a); }
+      const zone = []; for (let i = 0; i < n; i++) if (w[i] === i) for (const r of centres) if (Math.hypot(rest[i * 3] - r[0], rest[i * 3 + 1] - r[1], rest[i * 3 + 2] - r[2]) < 0.025) { zone.push(i); break; }
+      const mem = new Map(); for (let i = 0; i < n; i++) (mem.get(w[i]) || mem.set(w[i], []).get(w[i])).push(i);
+      for (let it = 0; it < 15; it++) for (const i of zone) { const nb = nbr.get(i); if (!nb || !nb.size) continue; const r = [0, 0, 0], b = [0, 0, 0];
+        for (const j of nb) for (let c = 0; c < 3; c++) { r[c] += rest[j * 3 + c] / nb.size; b[c] += bpos.getComponent(j, c) / nb.size; }
+        for (const k of mem.get(i)) { for (let c = 0; c < 3; c++) rest[k * 3 + c] = 0.5 * rest[k * 3 + c] + 0.5 * r[c];
+          bpos.setXYZ(k, 0.5 * bpos.getX(k) + 0.5 * b[0], 0.5 * bpos.getY(k) + 0.5 * b[1], 0.5 * bpos.getZ(k) + 0.5 * b[2]); } }
+      bpos.needsUpdate = true; window.dwMended = zone.length;
+    }
+  }
   // where the skinned tee is now (pose and sliders applied), in world space
   const rig = rigs[data.rigMorph].value, v = new THREE.Vector3();
   const skinnedWorld = (i, out) => { sk.getVertexPosition(i, out); return sk.localToWorld(out); };
