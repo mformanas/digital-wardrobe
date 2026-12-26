@@ -881,11 +881,27 @@ function blankFace() {
   const ix = g.index.array;
   for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = wv[ix[t + c]], b = wv[ix[t + (c + 1) % 3]]; if (selSet.has(a)) nb.get(a).add(b); if (selSet.has(b)) nb.get(b).add(a); }
   const pos = new Map(); for (let i = 0; i < n; i++) if (wv[i] === i) pos.set(i, [P.getX(i), P.getY(i), P.getZ(i)]);
-  const step = (lam) => { const nw = new Map();
-    for (const i of sel) { const ns = nb.get(i); if (!ns.size) continue; const m = [0, 0, 0]; for (const j of ns) { const q = pos.get(j); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
-      const p = pos.get(i), f = lam * Math.min(1, w[i] * 1.25); nw.set(i, [p[0] + f * (m[0] / ns.size - p[0]), p[1] + f * (m[1] / ns.size - p[1]), p[2] + f * (m[2] / ns.size - p[2])]); }
-    for (const [i, v] of nw) pos.set(i, v); };
-  for (let it = 0; it < 220; it++) { step(0.6); step(-0.63); }      // Taubin smoothing: removes the features, keeps the head's size
+  // Seen from the head's centre, every point has a direction and a distance. Smoothing only the distance over the surface
+  // irons out eyes, nose, lips and ears while the head keeps its size and shape, like a mannequin's.
+  const core = sel.filter((i) => w[i] > 0.95), c = [0, 0, 0];
+  for (const i of core) { const q = pos.get(i); c[0] += q[0] / core.length; c[1] += q[1] / core.length; c[2] += q[2] / core.length; }
+  const sd = [0, 0, 0]; for (const i of core) { const q = pos.get(i); for (let k = 0; k < 3; k++) sd[k] += (q[k] - c[k]) ** 2 / core.length; }
+  for (let k = 0; k < 3; k++) sd[k] = Math.sqrt(sd[k]) || 1;
+  const dir = new Map(), rad = new Map();
+  const toS = (q) => [(q[0] - c[0]) / sd[0], (q[1] - c[1]) / sd[1], (q[2] - c[2]) / sd[2]];
+  for (const [i, q] of pos) { const u = toS(q), r = Math.hypot(...u) || 1e-6; rad.set(i, r); if (selSet.has(i)) dir.set(i, u.map((x) => x / r)); }
+  const r0 = new Map(rad);
+  for (let it = 0; it < 400; it++) { const nr = new Map();
+    for (const i of sel) { const ns = nb.get(i); if (!ns.size) continue; let m = 0; for (const j of ns) m += rad.get(j); m /= ns.size;
+      nr.set(i, rad.get(i) + 0.7 * (m - rad.get(i))); }
+    for (const [i, r] of nr) rad.set(i, r); }
+  for (const i of sel) { const f = Math.min(1, Math.max(0, (w[i] - 0.3) / 0.6)), r = r0.get(i) + (rad.get(i) - r0.get(i)) * f, d = dir.get(i);
+    pos.set(i, [c[0] + d[0] * r * sd[0], c[1] + d[1] * r * sd[1], c[2] + d[2] * r * sd[2]]); }
+  { // a light final pass evens out what is left, such as folds where the ears were
+    for (let it = 0; it < 30; it++) { const nw = new Map();
+      for (const i of sel) { if (w[i] < 0.9) continue; const ns = nb.get(i); if (!ns.size) continue; const m = [0, 0, 0]; for (const j of ns) { const q = pos.get(j); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
+        const p = pos.get(i), f = it % 2 ? -0.53 : 0.5; nw.set(i, [p[0] + f * (m[0] / ns.size - p[0]), p[1] + f * (m[1] / ns.size - p[1]), p[2] + f * (m[2] / ns.size - p[2])]); }
+      for (const [i, v] of nw) pos.set(i, v); } }
   for (let i = 0; i < n; i++) { const q = pos.get(wv[i]); if (w[wv[i]] > 0.05) P.setXYZ(i, q[0], q[1], q[2]); }
   P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
 }
