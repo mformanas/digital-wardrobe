@@ -10,7 +10,7 @@ import { Drape, layerGarments } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261230w';
+const V = '20261230x';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -1554,7 +1554,7 @@ function makeViewer(canvas, isActive) {
     if (v.obj) s.remove(v.obj);
     v.obj = m; s.add(m);
     const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-    ctl.target.copy(c); cam.position.set(c.x, c.y + size.y * 0.05, c.z + Math.max(size.x, size.y) * dist); ctl.update();
+    ctl.target.copy(c); cam.position.set(c.x, c.y + size.y * 0.05, c.z + Math.max(size.x, size.y) * dist * 1.07); ctl.update();
   };
   v.dispose = () => { r.setAnimationLoop(null); ctl.dispose(); r.dispose(); r.forceContextLoss(); };
   return v;
