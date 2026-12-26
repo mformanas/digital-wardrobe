@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227q';
+const V = '20261227r';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -70,6 +70,10 @@ renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) 
 // and (body v2) joint shifts per body-shape slider. Garments use the v1 rig with weights copied from the body.
 let poseName = 'relaxed';
 try { poseName = localStorage.getItem('dw-pose') || 'relaxed'; } catch (e) {}
+// Standing holds the chosen pose; walking plays a stride in place built from four key poses (both contacts, both passing poses)
+let motion = 'stand', walkPhase = 0;
+try { motion = localStorage.getItem('dw-motion') === 'walk' ? 'walk' : 'stand'; } catch (e) {}
+const WALK_KEYS = ['walking', 'walk_pass_R', 'walking_b', 'walk_pass_L'], WALK_PERIOD = 1.15;
 const rigs = {};
 const _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
 function getRig(url) {
@@ -79,7 +83,7 @@ function getRig(url) {
     scene.add(group);
     const q = (name) => (r.poses[name] || r.poses.relaxed).q.map((a) => new THREE.Quaternion(...a));
     const rig = { r, n, group, bones, skeleton: new THREE.Skeleton(bones, bones.map(() => new THREE.Matrix4())),
-      rot: r.rot.map((a) => new THREE.Quaternion(...a)), cur: q(poseName), from: null, to: null, t: 1, q, shift: {},
+      rot: r.rot.map((a) => new THREE.Quaternion(...a)), cur: q(motion === 'walk' && r.poses.walking ? 'walking' : poseName), from: null, to: null, t: 1, q, shift: {},
       B: bones.map(() => new THREE.Matrix4()), Bi: bones.map(() => new THREE.Matrix4()), G: bones.map(() => new THREE.Matrix4()) };
     updateRig(rig); return rig;
   });
@@ -99,7 +103,21 @@ function updateRig(rig) {
   }
   rig.group.updateMatrixWorld(true);
 }
+const _qa = new THREE.Quaternion();
+function walkFrame(rig) {
+  if (!rig.keys) rig.keys = WALK_KEYS.map((k) => rig.q(k));
+  const K = rig.keys, h = walkPhase < 0.5 ? 0 : 2, s = (walkPhase % 0.5) * 2, u = (1 - Math.cos(Math.PI * s)) / 2;
+  const a = u < 0.5 ? K[h] : K[h + 1], b = u < 0.5 ? K[h + 1] : K[(h + 2) % 4], t = u < 0.5 ? u * 2 : u * 2 - 1;
+  for (let i = 0; i < rig.n; i++) rig.cur[i].slerpQuaternions(a[i], b[i], t);
+  rig.group.position.y = 0.0075 * (1 - Math.cos(4 * Math.PI * walkPhase));
+  updateRig(rig);
+}
 function stepRigs(dt) {
+  const all = Object.values(rigs).map((p) => p.value).filter(Boolean);
+  if (motion === 'walk' && all.length && all.every((rig) => rig.t >= 1 && rig.r.poses.walk_pass_R)) {
+    walkPhase = (walkPhase + dt / WALK_PERIOD) % 1;
+    for (const rig of all) walkFrame(rig);
+  }
   for (const p of Object.values(rigs)) {
     const rig = p.value; if (!rig || rig.t >= 1) continue;
     rig.t = Math.min(1, rig.t + dt / 0.6); const e = rig.t * rig.t * (3 - 2 * rig.t);
@@ -110,17 +128,35 @@ function stepRigs(dt) {
 // remember resolved rigs so the render loop can step them without awaiting
 const _getRig = getRig;
 async function rigFor(url) { const rig = await _getRig(url); rigs[url].value = rig; return rig; }
+function blendTo(name) {
+  for (const p of Object.values(rigs)) { const rig = p.value; if (!rig) continue;
+    rig.from = rig.cur.map((q) => q.clone()); rig.to = rig.q(name); rig.t = 0; rig.group.position.y = 0; }
+}
 function setPose(name) {
   poseName = name; try { localStorage.setItem('dw-pose', name); } catch (e) {}
-  for (const p of Object.values(rigs)) { const rig = p.value; if (!rig) continue;
-    rig.from = rig.cur.map((q) => q.clone()); rig.to = rig.q(name); rig.t = 0; }
+  setMotion('stand', true);
+  blendTo(name);
+  renderPoses();
+}
+function setMotion(m, quiet) {
+  if (m === motion && !quiet) return;
+  motion = m; try { localStorage.setItem('dw-motion', m); } catch (e) {}
+  if (quiet) return;
+  walkPhase = 0;
+  blendTo(m === 'walk' ? 'walking' : poseName);
   renderPoses();
 }
 function renderPoses() {
   const el = $('poses'); const r = Object.values(rigs).map((p) => p.value).find(Boolean); if (!r) return;
-  el.innerHTML = Object.entries(r.r.poses).map(([k, v]) => `<button data-pose="${esc(k)}" class="${k === poseName ? 'on' : ''}" aria-pressed="${k === poseName}">${esc(v.label)}</button>`).join('');
+  const walking = motion === 'walk';
+  el.innerHTML = [['stand', 'Standing'], ['walk', 'Walking']].map(([k, l]) => `<button data-motion="${k}" class="${motion === k ? 'on' : ''}" aria-pressed="${motion === k}">${l}</button>`).join('')
+    + '<span class="sep" aria-hidden="true"></span>'
+    + Object.entries(r.r.poses).filter(([, v]) => !v.hidden).map(([k, v]) => { const on = !walking && k === poseName; return `<button data-pose="${esc(k)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${esc(v.label)}</button>`; }).join('');
 }
-$('poses').addEventListener('click', (e) => { const b = e.target.closest('[data-pose]'); if (!b) return; setPose(b.dataset.pose); if (morphInfo) queueSheetSave(); });
+$('poses').addEventListener('click', (e) => {
+  const m = e.target.closest('[data-motion]'); if (m) { setMotion(m.dataset.motion); return; }
+  const b = e.target.closest('[data-pose]'); if (!b) return; setPose(b.dataset.pose); if (morphInfo) queueSheetSave();
+});
 // Turn the first mesh under root into a skinned mesh driven by rig, using weights from a small binary file
 // (4 bone indices then 4 weights per vertex, one byte each, in the GLB's vertex order).
 async function skinModel(root, skinUrl, rigUrl, opt = {}) {
@@ -756,7 +792,7 @@ async function sheetLoad() {
       widths = {}; for (const [k, v] of Object.entries(j.widths)) if (v) widths[k] = v;
       if (j.body) body0 = { ...BODY0, ...Object.fromEntries(Object.entries(j.body).filter(([k, v]) => v !== '' && v != null && BODY0[k] !== undefined)) };
       if (j.body && okHex(j.body.skin_tone)) setSkin(j.body.skin_tone);
-      if (j.body && j.body.pose && j.body.pose !== poseName) setPose(j.body.pose);
+      if (j.body && j.body.pose && j.body.pose !== poseName) { if (motion === 'walk') { poseName = j.body.pose; renderPoses(); } else setPose(j.body.pose); }
       saveBody(); saveWidths(); if (morphInfo) { renderSliders(); applyWidths(); }
       sheetMsg(`Loaded from your Google Sheet (saved ${clock(new Date(j.saved_at))}). Changes save automatically.`);
     } else sheetMsg('Connected to your Google Sheet. Changes save automatically.');
