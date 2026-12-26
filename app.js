@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227z';
+const V = '20261228a';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -524,6 +524,12 @@ async function nedoOn(m, it) {
     const nearNeck = (v) => { let best = 1e9; for (let j = 0; j < neck.length; j += 2) { const a = neck[j]; best = Math.min(best, (v.x - bp.getX(a)) ** 2 + (v.y - bp.getY(a)) ** 2 + (v.z - bp.getZ(a)) ** 2); } return best < 0.045 * 0.045; };
     const list = [{ mesh: sk, sel: nearNeck }]; if (collarM) list.push({ mesh: collarM, sel: () => true });
     window.dwSmoothed = smoothNeckSkin(rig, list, c);
+    if (collarM) { // thicken the band outwards a little, so the tee's neck edge stays tucked under it
+      const g = collarM.geometry; if (!g.attributes.normal) g.computeVertexNormals();
+      const P = g.attributes.position, N = g.attributes.normal;
+      for (let i = 0; i < P.count; i++) { let rx = P.getX(i) - c.x, rz = P.getZ(i) - c.z; const l = Math.hypot(rx, rz) || 1; rx /= l; rz /= l;
+        if (N.getX(i) * rx + N.getZ(i) * rz > 0.2) P.setXYZ(i, P.getX(i) + rx * 0.005, P.getY(i), P.getZ(i) + rz * 0.005); }
+      P.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); }
     if (collarM) { collarM.material = collarM.material.clone(); collarM.material.polygonOffset = true; collarM.material.polygonOffsetFactor = -1; collarM.material.polygonOffsetUnits = -4; }
   }
   updateHandsOff(drape);
