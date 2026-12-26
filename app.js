@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226n';
+const V = '20261226o';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -416,9 +416,15 @@ document.addEventListener('click', (e) => {
   state[p.dataset.slot] = p.dataset.id || null; save(); renderPicks(); wear(p.dataset.slot);
 });
 function renderGrid() {
-  $('grid').innerHTML = data.items.filter((x) => x.catalog).map((x) => `<button class="card" data-card="${esc(x.id)}">
-    <div class="ph">${x.catalogModel ? '<i class="tag3d">3D</i>' : ''}<img class="f" src="${esc(catImg(x, 'front'))}" alt="${esc(x.name)}, front" loading="lazy"><img class="b" src="${esc(catImg(x, 'back'))}" alt="${esc(x.name)}, back" loading="lazy"></div>
-    <div class="meta"><b>${esc(x.name)}</b><small><i class="dot" style="background:${esc(x.swatch)}"></i>${esc(x.color)}</small><small>${esc(x.type)} · ${esc(STATUS[x.status3d])}</small></div></button>`).join('');
+  $('grid').innerHTML = data.items.filter((x) => x.catalog).map((x) => {
+    const is3d = x.catalogModel && version !== 'photo';
+    const ph = is3d
+      ? `<div class="ph v3d"><canvas data-model="${esc(x.catalogModel)}" aria-label="${esc(x.name)} in 3D, drag to turn"></canvas><i class="tag3d">3D · drag to turn</i></div>`
+      : `<div class="ph flipper"><img class="f" src="${esc(catImg(x, 'front'))}" alt="${esc(x.name)}, front" loading="lazy"><img class="b" src="${esc(catImg(x, 'back'))}" alt="${esc(x.name)}, back" loading="lazy"></div>`;
+    return `<div class="card">${ph}
+    <div class="meta"><button class="cname" data-card="${esc(x.id)}">${esc(x.name)}</button><small><i class="dot" style="background:${esc(x.swatch)}"></i>${esc(x.color)}</small><small>${esc(x.type)} · ${esc(STATUS[x.status3d])}</small></div></div>`;
+  }).join('');
+  mountCardViewers();
 }
 function setVersion(v) {
   version = v; $('v-ironed').classList.toggle('on', v === 'ironed'); $('v-photo').classList.toggle('on', v === 'photo');
@@ -446,37 +452,53 @@ $('m-try').addEventListener('click', () => {
   location.hash = 'fit';
 });
 
-/* ---------- 3D catalog viewer (garment on its hanger) ---------- */
-let cat3d = null, catShown = null;
-function cat3dInit() {
-  const c = $('m3d-canvas');
-  const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true });
+/* ---------- 3D catalog viewers (garment on its hanger) ---------- */
+// One small three.js viewer per canvas: lit grey-white studio, lights that follow the camera, drag to turn.
+function makeViewer(canvas, isActive) {
+  const r = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true });
   r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
   const s = new THREE.Scene();
-  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.4;
-  const k = new THREE.DirectionalLight(0xffffff, 1.1); k.position.set(-1.5, 2.5, 3); s.add(k, new THREE.HemisphereLight(0xffffff, 0x9a948a, 0.35));
+  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.45;
   const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
-  const ctl = new OrbitControls(cam, c); ctl.enableDamping = true; ctl.minDistance = 0.6; ctl.maxDistance = 4;
-  cat3d = { r, s, cam, ctl, obj: null };
+  const k = new THREE.DirectionalLight(0xffffff, 1.25); k.position.set(-1.2, 1.6, 1.0); k.target.position.set(0, 0, -2);
+  const f = new THREE.DirectionalLight(0xffffff, 0.45); f.position.set(1.5, 0.3, 0.8); f.target.position.set(0, 0, -2);
+  cam.add(k, k.target, f, f.target); s.add(cam, new THREE.HemisphereLight(0xffffff, 0xb8b2a8, 0.45));
+  const ctl = new OrbitControls(cam, canvas); ctl.enableDamping = true; ctl.minDistance = 0.5; ctl.maxDistance = 4;
+  const v = { r, s, cam, ctl, obj: null, url: null };
   r.setAnimationLoop(() => {
-    if ($('modal').hidden || $('m3d').hidden) return;
-    const b = c.getBoundingClientRect(); if (!b.width) return;
-    if (c.width !== Math.round(b.width * r.getPixelRatio())) { r.setSize(b.width, b.height, false); cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); }
+    if (!isActive()) return;
+    const b = canvas.getBoundingClientRect(); if (!b.width) return;
+    if (canvas.width !== Math.round(b.width * r.getPixelRatio())) { r.setSize(b.width, b.height, false); cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); }
     ctl.update(); r.render(s, cam);
   });
+  v.show = async (url, dist = 2.3) => {
+    v.url = url; const src = await load(url); if (v.url !== url) return;
+    const m = src.clone(true);
+    if (v.obj) s.remove(v.obj);
+    v.obj = m; s.add(m);
+    const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
+    ctl.target.copy(c); cam.position.set(c.x, c.y + size.y * 0.05, c.z + Math.max(size.x, size.y) * dist); ctl.update();
+  };
+  v.dispose = () => { r.setAnimationLoop(null); ctl.dispose(); r.dispose(); r.forceContextLoss(); };
+  return v;
 }
+let cat3d = null, cardViewers = [];
 async function showCat3d(x) {
   const on = !!x.catalogModel && version !== 'photo';
   $('m3d').hidden = !on; $('m-front').hidden = on; $('m-back').hidden = on;
   if (!on) return;
-  if (!cat3d) cat3dInit();
-  catShown = x.id;
-  const m = await load(x.catalogModel);
-  if (catShown !== x.id) return;
-  if (cat3d.obj) cat3d.s.remove(cat3d.obj);
-  cat3d.obj = m; cat3d.s.add(m);
-  const box = new THREE.Box3().setFromObject(m), c = box.getCenter(new THREE.Vector3()), size = box.getSize(new THREE.Vector3());
-  cat3d.ctl.target.copy(c); cat3d.cam.position.set(c.x, c.y + size.y * 0.05, c.z + Math.max(size.x, size.y) * 2.3); cat3d.ctl.update();
+  if (!cat3d) cat3d = makeViewer($('m3d-canvas'), () => !$('modal').hidden && !$('m3d').hidden);
+  cat3d.show(x.catalogModel);
+}
+const onScreen = new WeakMap();
+const io = 'IntersectionObserver' in window ? new IntersectionObserver((es) => es.forEach((e) => onScreen.set(e.target, e.isIntersecting))) : null;
+function mountCardViewers() {
+  cardViewers.forEach((v) => v.dispose()); cardViewers = [];
+  document.querySelectorAll('#grid canvas[data-model]').forEach((cv) => {
+    if (io) io.observe(cv); else onScreen.set(cv, true);
+    const v = makeViewer(cv, () => onScreen.get(cv) && document.visibilityState === 'visible' && $('modal').hidden);
+    v.show(cv.dataset.model, 2.15); cardViewers.push(v);
+  });
 }
 
 /* ---------- boot ---------- */
