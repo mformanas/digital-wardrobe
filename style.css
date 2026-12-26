@@ -82,3 +82,4 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font
 .sheetform input{min-height:44px;padding:0 10px;border:1px solid var(--line);border-radius:4px;background:var(--stage);color:var(--ink);font:inherit;font-size:15px}
 .sheetform button{margin-top:6px;justify-self:start}
 .sheeton{display:flex;flex-wrap:wrap;gap:8px}.sheeton .ghost{margin-top:8px}
+[hidden]{display:none!important}
