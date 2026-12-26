@@ -893,18 +893,24 @@ function blankFace() {
   const [, chinZ] = ext(band(0.02, 0.12), 2);
   const ell = (p, c, r) => { const x = (p[0] - c[0]) / r[0], y = (p[1] - c[1]) / r[1], z = (p[2] - c[2]) / r[2]; return (Math.hypot(x, y, z) - 1) * Math.min(r[0], r[1], r[2]); };
   const skullC = [cx, ymin + 0.6 * H, zb + 0.5 * D], skullR = [W / 2, 0.42 * H, 0.5 * D];
-  const jawC = [cx, ymin + 0.3 * H, (chinZ + zb) / 2 + 0.12 * D], jawR = [JW / 2 * 1.02, 0.3 * H, (chinZ - zb) / 2 * 0.86];
+  const jawC = [cx, ymin + 0.27 * H, zb + 0.56 * D], jawR = [JW / 2, 0.29 * H, 0.42 * D];
+  const chinC = [cx, ymin + 0.09 * H, chinZ - 0.028], chinR = [0.026, 0.032, 0.026];
   const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
-  const sdf = (p) => smin(ell(p, skullC, skullR), ell(p, jawC, jawR), 0.06);
+  const sdf = (p) => smin(smin(ell(p, skullC, skullR), ell(p, jawC, jawR), 0.04), ell(p, chinC, chinR), 0.035);
   const C0 = [cx, ymin + 0.5 * H, zb + 0.5 * D];
   const surfR = (d) => { let lo = 0, hi = 0.4; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; (sdf([C0[0] + d[0] * m, C0[1] + d[1] * m, C0[2] + d[2] * m]) < 0 ? (lo = m) : (hi = m)); } return lo; };
-  const inside = new Set();
+  // points hidden behind other head points in the same direction (inside the mouth and eye sockets) go just under the new surface
+  const NB = 48, bins = new Float32Array(NB * NB).fill(0), binOf = (d) => { const th = Math.acos(Math.max(-1, Math.min(1, d[1]))), ph = Math.atan2(d[0], d[2]) + Math.PI;
+    return [Math.min(NB - 1, Math.floor(th / Math.PI * NB)), Math.min(NB - 1, Math.floor(ph / (2 * Math.PI) * NB))]; };
+  const info = new Map();
   for (const i of sel) { const q = pos.get(i), d = [q[0] - C0[0], q[1] - C0[1], q[2] - C0[2]], r = Math.hypot(...d) || 1e-6; d[0] /= r; d[1] /= r; d[2] /= r;
-    const R = surfR(d), f = Math.min(1, Math.max(0, (w[i] - 0.35) / 0.55));
-    if (w[i] > 0.9 && r < R - 0.012) inside.add(i);          // mouth and eye-socket insides
-    const rr = r + (R - r) * f; pos.set(i, [C0[0] + d[0] * rr, C0[1] + d[1] * rr, C0[2] + d[2] * rr]); }
-  if (inside.size) { const keep = []; for (let t = 0; t < ix.length; t += 3) { const a = wv[ix[t]], b = wv[ix[t + 1]], c2 = wv[ix[t + 2]];
-      if (inside.has(a) && inside.has(b) && inside.has(c2)) continue; keep.push(ix[t], ix[t + 1], ix[t + 2]); } g.setIndex(keep); }
+    const [a, b] = binOf(d); info.set(i, [d, r, a, b]); if (w[i] > 0.9) bins[a * NB + b] = Math.max(bins[a * NB + b], r); }
+  const maxNear = (a, b) => { let m = 0; for (let da = -1; da <= 1; da++) for (let db = -1; db <= 1; db++) { const aa = a + da, bb = (b + db + NB) % NB; if (aa >= 0 && aa < NB) m = Math.max(m, bins[aa * NB + bb]); } return m; };
+  let hidden = 0;
+  for (const i of sel) { const [d, r, a, b] = info.get(i), R = surfR(d), f = Math.min(1, Math.max(0, (w[i] - 0.35) / 0.55));
+    const inner = w[i] > 0.9 && r < maxNear(a, b) - 0.012; if (inner) hidden++;
+    const target = inner ? R - 0.005 : R, rr = r + (target - r) * f; pos.set(i, [C0[0] + d[0] * rr, C0[1] + d[1] * rr, C0[2] + d[2] * rr]); }
+  const inside = { size: hidden };
   window.dwFaceFit = { H: +H.toFixed(3), W: +W.toFixed(3), D: +D.toFixed(3), JW: +JW.toFixed(3), inside: inside.size };
   for (let i = 0; i < n; i++) { const q = pos.get(wv[i]); if (w[wv[i]] > 0.05) P.setXYZ(i, q[0], q[1], q[2]); }
   P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
