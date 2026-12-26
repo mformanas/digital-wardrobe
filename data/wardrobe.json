@@ -68,7 +68,8 @@
    "swatch": "#405164",
    "slot": "bottom",
    "status3d": "ready",
-   "model": "assets/models/jeans.glb"
+   "model": "assets/models/jeans.glb",
+   "cloth": "nedo"
   }
  ],
  "bodyMorph": "assets/models/body_v2_morph.glb",
