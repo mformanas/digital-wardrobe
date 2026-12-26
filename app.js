@@ -599,7 +599,7 @@ async function nedoOn(m, it) {
   const skinnedWorld = (i, out) => { sk.getVertexPosition(i, out); return sk.localToWorld(out); };
   rig.skeleton.update(); m.updateMatrixWorld(true);
   const start = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(start, i * 3);
-  tuckUnderHands(start);
+  if (it.sleeve !== 'long') tuckUnderHands(start);   // long sleeves already hold the hands; tucking would stretch the cuffs
   // pins: the neckline edge of the tee, where it is sewn to the ribbed collar, and one ring of points next to it.
   // Everything else hangs free and rests on the shoulders, so there is no hard line where pinned cloth meets free cloth.
   const bp = sk.geometry.attributes.position, idx = sk.geometry.index;
@@ -783,7 +783,7 @@ async function nedoOn(m, it) {
     if (!dead) drape.removeCloth(cloth); dead = false; revive = false;
     setEdgeRef(R);
     mesh.geometry.attributes.position.array.set(R); mesh.geometry.attributes.position.needsUpdate = true; mesh.updateMatrixWorld(true);
-    const st = Float32Array.from(A); if (it.slot === 'top') tuckUnderHands(st);
+    const st = Float32Array.from(A); if (it.slot === 'top' && it.sleeve !== 'long') tuckUnderHands(st);
     cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: st }, contactRadius: 0.006, material: fabric });
     wrapWrite(cloth); rec.cloth = cloth; drape.placeColliders(); shapeKey = keyNow(); window.dwRebuilds = (window.dwRebuilds || 0) + 1;
   }
@@ -818,7 +818,7 @@ async function nedoOn(m, it) {
       if (snap) {
         snap = false; rig.skeleton.update(); m.updateMatrixWorld(true);
         const st = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(st, i * 3);
-        shrinkStart(st); if (it.slot === 'top') tuckUnderHands(st);
+        shrinkStart(st); if (it.slot === 'top' && it.sleeve !== 'long') tuckUnderHands(st);
         const w = new Float32Array(cloth.initial.length);
         for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) w[3 * cloth.vertexMap[i] + c] = st[3 * i + c];
         updateHandsOff(drape);

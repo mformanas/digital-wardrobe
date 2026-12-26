@@ -51,7 +51,8 @@
     "areaStiffness": 26,
     "bendStiffness": 0.003,
     "friction": 0.55
-   }
+   },
+   "sleeve": "long"
   },
   {
    "id": "jacket",
@@ -64,7 +65,8 @@
    "swatch": "#6d3d1d",
    "slot": "top",
    "status3d": "draft",
-   "model": "assets/models/jacket.glb"
+   "model": "assets/models/jacket.glb",
+   "sleeve": "long"
   },
   {
    "id": "jeans",
