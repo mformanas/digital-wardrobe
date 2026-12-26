@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226m';
+const V = '20261226n';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -453,8 +453,8 @@ function cat3dInit() {
   const r = new THREE.WebGLRenderer({ canvas: c, antialias: true, alpha: true });
   r.setPixelRatio(Math.min(devicePixelRatio, 2)); r.toneMapping = THREE.NeutralToneMapping; r.toneMappingExposure = 1.0;
   const s = new THREE.Scene();
-  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.55;
-  const k = new THREE.DirectionalLight(0xffffff, 1.5); k.position.set(-1.5, 2.5, 3); s.add(k, new THREE.HemisphereLight(0xffffff, 0x9a948a, 0.5));
+  s.environment = new THREE.PMREMGenerator(r).fromScene(new RoomEnvironment(), 0.04).texture; s.environmentIntensity = 0.4;
+  const k = new THREE.DirectionalLight(0xffffff, 1.1); k.position.set(-1.5, 2.5, 3); s.add(k, new THREE.HemisphereLight(0xffffff, 0x9a948a, 0.35));
   const cam = new THREE.PerspectiveCamera(28, 1, 0.05, 50);
   const ctl = new OrbitControls(cam, c); ctl.enableDamping = true; ctl.minDistance = 0.6; ctl.maxDistance = 4;
   cat3d = { r, s, cam, ctl, obj: null };
