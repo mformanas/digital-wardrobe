@@ -8,7 +8,7 @@ import { SimpleCloth } from './vendor/three-simplecloth.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227h';
+const V = '20261227i';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -355,9 +355,10 @@ async function clothOn(m, it) {
   bake(morphMesh.morphTargetDictionary, morphMesh.morphTargetInfluences);
   g.morphAttributes = {}; tee.morphTargetInfluences = undefined; tee.morphTargetDictionary = undefined; tee.userData.bake = bake;
   // mask: green = 1 follows the body, 0 is free cloth
+  const PINMIN = +(localStorage.getItem('dw-pinmin') || 0.5);
   let top = -1e9; for (let i = 0; i < n; i++) top = Math.max(top, bind[i * 3 + 1]);
   const col = new Float32Array(n * 3);
-  for (let i = 0; i < n; i++) { const drop = top - bind[i * 3 + 1]; const t = Math.min(1, Math.max(0, 1 - (drop - 0.03) / 0.5)); const f = (window.dwPinMin ?? 0.22) + (1 - (window.dwPinMin ?? 0.22)) * t * t; col[i * 3] = 1; col[i * 3 + 1] = f; col[i * 3 + 2] = f; }
+  for (let i = 0; i < n; i++) { const drop = top - bind[i * 3 + 1]; const t = Math.min(1, Math.max(0, 1 - (drop - 0.03) / 0.5)); const f = PINMIN + (1 - PINMIN) * t * t; col[i * 3] = 1; col[i * 3 + 1] = f; col[i * 3 + 2] = f; }
   g.setAttribute('color', new THREE.BufferAttribute(col, 3));
   // colliders: spheres placed at the bind pose, carried by their bone into the current pose
   if (!tcol) tcol = await fetch(bust('data/tee_colliders.json')).then((r) => r.json());
@@ -371,7 +372,7 @@ async function clothOn(m, it) {
   }
   group.updateMatrixWorld(true);
   tee.frustumCulled = false;
-  const cloth = SimpleCloth.onSkinnedMesh(tee, renderer, { collidersRoot: group, stiffness: 0.6, dampening: 0.95, colliderRadiusMultiplier: 1.08,
+  const cloth = SimpleCloth.onSkinnedMesh(tee, renderer, { collidersRoot: group, stiffness: 0.85, dampening: 0.94, colliderRadiusMultiplier: 0.95,
     windPerSecond: new THREE.Vector3(0, 0, 0), gravityPerSecond: new THREE.Vector3(0, -9.8, 0) });
   const rec = { root: m, cloth, colliders: group }; m.userData.cloth = rec; cloths.push(rec);
   window.dwCloth = rec;
