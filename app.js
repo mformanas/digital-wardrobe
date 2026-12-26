@@ -16,6 +16,10 @@ const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
 let data, version = 'ironed';
 const state = { top: null, bottom: null };
+// per garment: size (-2..2 sizes), length (cm), stiffness (-2..2), colour (hex or null)
+let gfit = {}; try { gfit = JSON.parse(localStorage.getItem('dw-gfit') || '{}') || {}; } catch (e) {}
+const gset = (id) => (gfit[id] ||= { size: 0, len: 0, stiff: 0, color: null });
+const saveGfit = () => { try { localStorage.setItem('dw-gfit', JSON.stringify(gfit)); } catch (e) {} };
 try { Object.assign(state, JSON.parse(localStorage.getItem('dw-outfit') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('dw-outfit', JSON.stringify(state)); } catch (e) {} };
 const img = (id, side) => `assets/catalog/${id}_${side}_${version}.webp`;
@@ -600,18 +604,14 @@ async function nedoOn(m, it) {
     const loop = [], q = [st]; seen.add(st);
     while (q.length) { const a = q.pop(); loop.push(a); for (const b of badj.get(a)) if (!seen.has(b)) { seen.add(b); q.push(b); } }
     let y = 0; for (const a of loop) y += bp.getY(a); y /= loop.length;
-    if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; }
-    if (loop.length > 8) (window._loops ||= []).push([y, loop]); }
+    if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; } }
   const pinW = new Set(neck); for (const a of neck) for (const b of nbr.get(a)) pinW.add(b);
-  // jeans: the hems ride on the feet. Left free, a foot coming down traps the hem against the floor and the cloth blows up mid-walk
-  if (it.slot === 'bottom') for (const [y, loop] of window._loops) if (y < neckY - 0.5) for (const a of loop) pinW.add(a);
   // and the inner leg, crotch to knee, follows the legs: free, it gets squeezed between the thighs as they pass and blows up
   if (it.slot === 'bottom') {
     const yTop = neckY - 0.25, yBot = yTop - 0.38, bins = new Map(), bin = (y) => Math.floor(y / 0.02);
     for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; const b = bin(y), ax = Math.abs(bp.getX(i)); if (!(bins.get(b) <= ax)) bins.set(b, ax); }
     for (let i = 0; i < n; i++) { const y = bp.getY(i); if (y < yBot || y > yTop) continue; if (Math.abs(bp.getX(i)) < bins.get(bin(y)) + 0.03) pinW.add(weld[i]); }
   }
-  window._loops = [];
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
   window.dwPins = pins.length;
   { // smooth the neck weights of the collar band and the tee near the neckline
@@ -677,6 +677,10 @@ async function nedoOn(m, it) {
   scene.add(mesh); mesh.updateMatrixWorld(true);
   const fabric = it.slot === 'bottom' ? { density: 0.36, stretchStiffness: 22, areaStiffness: 34, bendStiffness: 5e-3, friction: 0.65 }   // denim: heavier and stiffer
     : { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 };   // cotton jersey
+  const fabric0 = { ...fabric }, G = gset(it.id);
+  const applyStiff = () => { const k = Math.pow(2, 0.5 * G.stiff);   // half to twice the stiffness: the range the cloth stays stable in
+    fabric.stretchStiffness = fabric0.stretchStiffness * k; fabric.areaStiffness = fabric0.areaStiffness * k; fabric.bendStiffness = fabric0.bendStiffness * k * k; };
+  applyStiff();
   let cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006, material: fabric });
   let shapeKey = '';   // which body shape the cloth's rest shape was made for
   mesh.userData.slot = it.slot;
@@ -712,8 +716,11 @@ async function nedoOn(m, it) {
   // When the body's shape changes (female, height, weight, part sliders), the cloth is made again for the new body:
   // its rest shape becomes the garment's own rest shape moved by the same amount the fitted garment moved.
   const inf = sk.morphTargetInfluences;
-  const keyNow = () => (inf ? Array.from(inf).map((x) => x.toFixed(3)).join(',') : '');
-  shapeKey = keyNow();
+  const keyBody = () => (inf ? Array.from(inf).map((x) => x.toFixed(3)).join(',') : '');
+  const keyNow = () => keyBody() + '|' + G.size + ',' + G.len;
+  shapeKey = keyBody() + '|0,0';   // the cloth was built at the garment's own size: other saved sizes rebuild it on the first step
+  let ry0 = 1e9, ry1 = -1e9; for (let i = 1; i < n * 3; i += 3) { ry0 = Math.min(ry0, rest[i]); ry1 = Math.max(ry1, rest[i]); }
+  const garmentLen = ry1 - ry0;
   async function rebuildForBody() {
     rig.skeleton.update(); m.updateMatrixWorld(true);
     const A = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(A, i * 3);
@@ -721,6 +728,10 @@ async function nedoOn(m, it) {
     const Bs = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(Bs, i * 3);
     if (saved) for (let k = 0; k < inf.length; k++) inf[k] = saved[k];
     const R = new Float32Array(n * 3); for (let k = 0; k < n * 3; k++) R[k] = rest[k] + (A[k] - Bs[k]);
+    { // size and length: the cloth's own shape grows or shrinks; the body-hugging waist or neckline stays where it is
+      const sz = 1 + 0.05 * G.size, ln = sz * (1 + G.len / 100 / garmentLen); let cx = 0, cz = 0, top = -1e9;
+      for (let i = 0; i < n; i++) { cx += R[3 * i]; cz += R[3 * i + 2]; top = Math.max(top, R[3 * i + 1]); } cx /= n; cz /= n;
+      if (sz !== 1 || ln !== 1) for (let i = 0; i < n; i++) { R[3 * i] = cx + (R[3 * i] - cx) * sz; R[3 * i + 1] = top + (R[3 * i + 1] - top) * ln; R[3 * i + 2] = cz + (R[3 * i + 2] - cz) * sz; } }
     drape.removeCloth(cloth);
     mesh.geometry.attributes.position.array.set(R); mesh.geometry.attributes.position.needsUpdate = true; mesh.updateMatrixWorld(true);
     const st = Float32Array.from(A); if (it.slot === 'top') tuckUnderHands(st);
@@ -758,6 +769,7 @@ async function nedoOn(m, it) {
       return true;   // ready: the shared step below moves every garment's cloth at once
     },
     resnap() { snap = true; },
+    item: it, setStiff() { applyStiff(); },
     // a point far from where the fitted garment says it should be means the cloth went wrong: start it again
     strayed() { rig.skeleton.update(); m.updateMatrixWorld(true); const P = mesh.geometry.attributes.position; let worst = 0;
       for (let i = 0; i < n; i += 5) { skinnedWorld(i, v); worst = Math.max(worst, Math.hypot(P.getX(i) - v.x, P.getY(i) - v.y, P.getZ(i) - v.z)); } return worst; },
@@ -871,8 +883,61 @@ async function wear(slot) {
     if (state[slot] === id) { worn[slot] = m; scene.add(m); showBodies(); applyWidths(); }
   } catch (e) { console.error('wear', e); window.dwErr = String(e && e.stack || e); $('loading').textContent = 'Could not load this 3D garment.'; return; }
   $('loading').hidden = true;
-  updateNote();
+  updateNote(); renderFit(); paintGarment(slot);
 }
+// ---------- size, length, stiffness and colour of each worn garment ----------
+const recolorCache = new Map();
+function recolorTexture(tex, hex) {   // the garment's own texture in a new colour: weave, stripes and seams keep their light and dark
+  const img = tex.image; if (!img || !img.width) return tex;
+  const W = Math.min(2048, img.width), H = Math.round(img.height * W / img.width);
+  let base = recolorCache.get(tex);
+  if (!base) { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
+    const d = x.getImageData(0, 0, W, H).data, L = new Float32Array(W * H); let sum = 0;
+    for (let i = 0; i < W * H; i++) { const l = 0.2126 * (d[4 * i] / 255) ** 2.2 + 0.7152 * (d[4 * i + 1] / 255) ** 2.2 + 0.0722 * (d[4 * i + 2] / 255) ** 2.2; L[i] = l; sum += l; }
+    base = { L, mean: sum / (W * H), W, H }; recolorCache.set(tex, base); }
+  const c = document.createElement('canvas'); c.width = base.W; c.height = base.H; const x = c.getContext('2d'); const out = x.createImageData(base.W, base.H), o = out.data;
+  const col = [1, 3, 5].map((k) => (parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
+  for (let i = 0; i < base.W * base.H; i++) { const t = base.L[i] / base.mean;
+    for (let k = 0; k < 3; k++) { let v = t <= 1 ? col[k] * t : col[k] + (1 - col[k]) * Math.min(1, (t - 1) / 1.4); o[4 * i + k] = 255 * Math.min(1, v) ** (1 / 2.2); }
+    o[4 * i + 3] = 255; }
+  x.putImageData(out, 0, 0);
+  const t2 = new THREE.CanvasTexture(c); t2.flipY = tex.flipY; t2.colorSpace = tex.colorSpace; t2.wrapS = tex.wrapS; t2.wrapT = tex.wrapT; t2.anisotropy = 8;
+  t2.channel = tex.channel; t2.needsUpdate = true; return t2;
+}
+function paintGarment(slot) {
+  const m = worn[slot]; if (!m) return; const it = data.items.find((x) => x.id === state[slot]); if (!it) return; const hex = gset(it.id).color;
+  const meshes = []; m.traverse((o) => { if (o.isMesh) meshes.push(o); }); const d = m.userData.drape; if (d) meshes.push(d.mesh);
+  for (const o of meshes) { const mat = o.material; if (!mat || !(mat.map || mat.userData.map0)) continue;
+    if (!mat.userData.map0) mat.userData.map0 = mat.map;
+    const t = hex ? recolorTexture(mat.userData.map0, hex) : mat.userData.map0;
+    if (mat.map && mat.map !== mat.userData.map0 && mat.map !== t) mat.map.dispose();
+    mat.map = t; mat.needsUpdate = true; }
+}
+const FITS = [
+  { k: 'size', label: 'Size', min: -2, max: 2, step: 1, fmt: (v) => v === 0 ? 'Yours' : (v > 0 ? '+' : '−') + Math.abs(v) },
+  { k: 'len', label: 'Length', min: -8, max: 8, step: 1, fmt: (v) => v === 0 ? 'Yours' : (v > 0 ? '+' : '−') + Math.abs(v) + ' cm' },
+  { k: 'stiff', label: 'Stiffness', min: -2, max: 2, step: 0.5, fmt: (v) => v === 0 ? 'Yours' : v < 0 ? 'Softer' : 'Stiffer' },
+];
+function renderFit() {
+  const box = $('garmentfit'); if (!box) return; let html = '';
+  for (const slot of ['top', 'bottom']) { const it = data.items.find((x) => x.id === state[slot]); if (!it || it.cloth !== 'nedo') continue; const G = gset(it.id);
+    html += `<div class="gfit" data-id="${it.id}" data-slot="${slot}"><h2>${it.name.replace(/[<>&]/g, '')}</h2>`;
+    for (const f of FITS) html += `<div class="sl"><label for="gf-${it.id}-${f.k}">${f.label}</label><input type="range" id="gf-${it.id}-${f.k}" data-k="${f.k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${G[f.k]}"><output>${f.fmt(G[f.k])}</output><button class="rs" data-k="${f.k}" aria-label="Reset ${f.label.toLowerCase()}" title="Reset ${f.label.toLowerCase()}" ${G[f.k] ? '' : 'disabled'}>↺</button></div>`;
+    html += `<div class="sl"><label for="gf-${it.id}-color">Colour</label><input type="color" id="gf-${it.id}-color" data-k="color" value="${G.color || '#808080'}"><output>${G.color ? 'Custom' : 'Original'}</output><button class="rs" data-k="color" aria-label="Back to the original colour" title="Back to the original colour" ${G.color ? '' : 'disabled'}>↺</button></div></div>`; }
+  box.innerHTML = html; box.hidden = !html;
+}
+function fitChanged(el, value) {
+  const card = el.closest('.gfit'); const id = card.dataset.id, slot = card.dataset.slot, k = el.dataset.k, G = gset(id);
+  G[k] = k === 'color' ? value : +value; saveGfit();
+  const f = FITS.find((q) => q.k === k), row = el.closest('.sl');
+  row.querySelector('output').textContent = f ? f.fmt(G[k]) : (G.color ? 'Custom' : 'Original'); row.querySelector('.rs').disabled = !G[k];
+  if (k === 'stiff') { const d = worn[slot]?.userData.drape; if (d) d.setStiff(); }
+  if (k === 'color') { clearTimeout(fitChanged.t); fitChanged.t = setTimeout(() => paintGarment(slot), 120); }
+  // size and length: the cloth remakes itself for the new shape a moment after the slider stops
+}
+$('garmentfit')?.addEventListener('input', (e) => { if (e.target.dataset.k) fitChanged(e.target, e.target.value); });
+$('garmentfit')?.addEventListener('click', (e) => { const b = e.target.closest('.rs'); if (!b) return; const k = b.dataset.k, row = b.closest('.sl'), inp = row.querySelector('input');
+  if (k === 'color') { fitChanged(inp, null); inp.value = '#808080'; } else { inp.value = 0; fitChanged(inp, 0); } });
 function updateNote() {
   const drafts = ['top', 'bottom'].map((s) => data.items.find((x) => x.id === state[s])).filter((x) => x && x.status3d === 'draft');
   $('fitnote').textContent = drafts.length ? `${drafts.map((d) => d.name).join(', ')}: first draft, the drape is still being fixed.` : '';
