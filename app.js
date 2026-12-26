@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227r';
+const V = '20261227s';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -149,7 +149,7 @@ function setMotion(m, quiet) {
 function renderPoses() {
   const el = $('poses'); const r = Object.values(rigs).map((p) => p.value).find(Boolean); if (!r) return;
   const walking = motion === 'walk';
-  el.innerHTML = [['stand', 'Standing'], ['walk', 'Walking']].map(([k, l]) => `<button data-motion="${k}" class="${motion === k ? 'on' : ''}" aria-pressed="${motion === k}">${l}</button>`).join('')
+  el.innerHTML = [['stand', 'Stand still'], ['walk', 'Walk']].map(([k, l]) => `<button data-motion="${k}" class="${motion === k ? 'on' : ''}" aria-pressed="${motion === k}">${l}</button>`).join('')
     + '<span class="sep" aria-hidden="true"></span>'
     + Object.entries(r.r.poses).filter(([, v]) => !v.hidden).map(([k, v]) => { const on = !walking && k === poseName; return `<button data-pose="${esc(k)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${esc(v.label)}</button>`; }).join('');
 }
@@ -488,7 +488,7 @@ async function nedoOn(m, it) {
       }
       rig.skeleton.update(); m.updateMatrixWorld(true);
       for (const i of pins) cloth.setPinPosition(i, skinnedWorld(i, v));
-      busy = true; Promise.resolve(drape.step(Math.min(dt, 1 / 30))).finally(() => { busy = false; });
+      busy = true; const t0 = performance.now(); Promise.resolve(drape.step(Math.min(dt, 1 / 30))).finally(() => { busy = false; const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
     },
     off() { mesh.visible = false; sk.visible = true; },
     on() { mesh.visible = true; sk.visible = false; } };
