@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227t';
+const V = '20261227u';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -115,8 +115,12 @@ function walkFrame(rig) {
 function stepRigs(dt) {
   const all = Object.values(rigs).map((p) => p.value).filter(Boolean);
   if (motion === 'walk' && all.length && all.every((rig) => rig.t >= 1 && rig.r.poses.walk_pass_R)) {
-    walkPhase = (walkPhase + dt / WALK_PERIOD) % 1;
-    for (const rig of all) walkFrame(rig);
+    // the walk waits for the cloth: it moves on only between cloth steps, and never more than one step's worth,
+    // so on a slow computer the walk slows down instead of the arms leaving the sleeves
+    if (!drapes.some((d) => d.busy)) {
+      walkPhase = (walkPhase + Math.min(dt, drapes.length ? 1 / 30 : dt) / WALK_PERIOD) % 1;
+      for (const rig of all) walkFrame(rig);
+    }
   }
   for (const p of Object.values(rigs)) {
     const rig = p.value; if (!rig || rig.t >= 1) continue;
@@ -470,7 +474,7 @@ async function nedoOn(m, it) {
     material: { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 } });
   sk.visible = false;
   let busy = false, snap = false;
-  const rec = { root: m, mesh, cloth,
+  const rec = { root: m, mesh, cloth, get busy() { return busy; },
     step(dt) {
       if (busy) return;
       // while the body moves to a new pose, show the skinned tee; once it stands still, start the cloth from there,
