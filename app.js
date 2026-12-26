@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261228f';
+const V = '20261228g';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -32,7 +32,7 @@ renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 const rendererReady = renderer.init().then(() => { scene.environment = new GPUPMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; });
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
-camera.position.set(0, 1.05, 3.9);
+camera.position.set(2.76, 1.05, 2.76);   // 45 degrees to the side by default
 const controls = new OrbitControls(camera, canvas);
 window.dwView = { camera, get controls() { return controls; } };
 controls.target.set(0, 0.92, 0); controls.enableDamping = true; controls.minDistance = 1.2; controls.maxDistance = 7;
@@ -71,9 +71,12 @@ renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) 
 // and (body v2) joint shifts per body-shape slider. Garments use the v1 rig with weights copied from the body.
 let poseName = 'relaxed';
 try { poseName = localStorage.getItem('dw-pose') || 'relaxed'; } catch (e) {}
+const POSES = ['relaxed', 'hands_on_hips'];   // the poses offered; walking is a choice under Relaxed
+if (!POSES.includes(poseName)) poseName = 'relaxed';
 // Standing holds the chosen pose; walking plays a stride in place built from four key poses (both contacts, both passing poses)
 let motion = 'stand', walkPhase = 0;
 try { motion = localStorage.getItem('dw-motion') === 'walk' ? 'walk' : 'stand'; } catch (e) {}
+if (poseName !== 'relaxed') motion = 'stand';
 const WALK_KEYS = ['walking', 'walk_pass_R', 'walking_b', 'walk_pass_L'], WALK_PERIOD = 1.15;
 const rigs = {};
 const _m = new THREE.Matrix4(), _l = new THREE.Matrix4(), _one = new THREE.Vector3(1, 1, 1);
@@ -144,6 +147,7 @@ function setPose(name) {
   renderPoses();
 }
 function setMotion(m, quiet) {
+  if (m === 'walk' && poseName !== 'relaxed') m = 'stand';
   if (m === motion && !quiet) return;
   motion = m; try { localStorage.setItem('dw-motion', m); } catch (e) {}
   if (quiet) return;
@@ -153,10 +157,8 @@ function setMotion(m, quiet) {
 }
 function renderPoses() {
   const el = $('poses'); const r = Object.values(rigs).map((p) => p.value).find(Boolean); if (!r) return;
-  const walking = motion === 'walk';
-  el.innerHTML = [['stand', 'Stand still'], ['walk', 'Walk']].map(([k, l]) => `<button data-motion="${k}" class="${motion === k ? 'on' : ''}" aria-pressed="${motion === k}">${l}</button>`).join('')
-    + '<span class="sep" aria-hidden="true"></span>'
-    + Object.entries(r.r.poses).filter(([, v]) => !v.hidden).map(([k, v]) => { const on = !walking && k === poseName; return `<button data-pose="${esc(k)}" class="${on ? 'on' : ''}" aria-pressed="${on}">${esc(v.label)}</button>`; }).join('');
+  el.innerHTML = POSES.filter((k) => r.r.poses[k]).map((k) => `<button data-pose="${esc(k)}" class="${k === poseName ? 'on' : ''}" aria-pressed="${k === poseName}">${esc(r.r.poses[k].label)}</button>`).join('')
+    + (poseName === 'relaxed' ? '<span class="sep" aria-hidden="true"></span>' + [['stand', 'Standing'], ['walk', 'Walking']].map(([k, l]) => `<button data-motion="${k}" class="${motion === k ? 'on' : ''}" aria-pressed="${motion === k}">${l}</button>`).join('') : '');
 }
 $('poses').addEventListener('click', (e) => {
   const m = e.target.closest('[data-motion]'); if (m) { setMotion(m.dataset.motion); return; }
@@ -449,7 +451,6 @@ function smoothNeckSkin(rig, meshes, center, radius = 0.022, iters = 8) {
   const key = (x, y, z) => `${Math.floor(x / radius)},${Math.floor(y / radius)},${Math.floor(z / radius)}`, grid = new Map();
   for (const p of pts) { if (!p.sel && !(Math.hypot(p.x - center.x, p.y - center.y, p.z - center.z) < 0.3)) continue; const k = key(p.x, p.y, p.z); (grid.get(k) || grid.set(k, []).get(k)).push(p); }
   const sel = pts.filter((p) => p.sel);
-  for (const p of sel) { for (const b of [...p.w.keys()]) if (arm[b]) p.w.delete(b); let t = 0; for (const x of p.w.values()) t += x; if (t > 0) for (const [b, x] of p.w) p.w.set(b, x / t); }
   for (const p of sel) {
     p.nb = []; const cx = Math.floor(p.x / radius), cy = Math.floor(p.y / radius), cz = Math.floor(p.z / radius);
     for (let a = -1; a <= 1; a++) for (let b = -1; b <= 1; b++) for (let c = -1; c <= 1; c++) for (const q of grid.get(`${cx + a},${cy + b},${cz + c}`) || []) {
@@ -457,7 +458,7 @@ function smoothNeckSkin(rig, meshes, center, radius = 0.022, iters = 8) {
   }
   for (let it = 0; it < iters; it++) {
     const nw = sel.map((p) => { const acc = new Map(); let t = 0;
-      for (const [q, g] of p.nb) for (const [b, x] of q.w) { if (p.sel && arm[b]) continue; acc.set(b, (acc.get(b) || 0) + g * x); t += g * x; }
+      for (const [q, g] of p.nb) for (const [b, x] of q.w) { acc.set(b, (acc.get(b) || 0) + g * x); t += g * x; }
       if (t > 0) for (const [b, x] of acc) acc.set(b, x / t); return t > 0 ? acc : p.w; });
     sel.forEach((p, k) => { p.w = nw[k]; });
   }
@@ -989,7 +990,7 @@ async function sheetLoad() {
       widths = {}; for (const [k, v] of Object.entries(j.widths)) if (v) widths[k] = v;
       if (j.body) body0 = { ...BODY0, ...Object.fromEntries(Object.entries(j.body).filter(([k, v]) => v !== '' && v != null && BODY0[k] !== undefined)) };
       if (j.body && okHex(j.body.skin_tone)) setSkin(j.body.skin_tone);
-      if (j.body && j.body.pose && j.body.pose !== poseName) { if (motion === 'walk') { poseName = j.body.pose; renderPoses(); } else setPose(j.body.pose); }
+      if (j.body && j.body.pose && POSES.includes(j.body.pose) && j.body.pose !== poseName) { if (motion === 'walk') { poseName = j.body.pose; renderPoses(); } else setPose(j.body.pose); }
       saveBody(); saveWidths(); if (morphInfo) { renderSliders(); applyWidths(); }
       sheetMsg(`Loaded from your Google Sheet (saved ${clock(new Date(j.saved_at))}). Changes save automatically.`);
     } else sheetMsg('Connected to your Google Sheet. Changes save automatically.');
