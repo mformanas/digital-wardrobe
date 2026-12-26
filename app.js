@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261228b';
+const V = '20261228c';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -519,6 +519,26 @@ async function nedoOn(m, it) {
         for (const k of mem.get(i)) { for (let c = 0; c < 3; c++) rest[k * 3 + c] = 0.5 * rest[k * 3 + c] + 0.5 * r[c];
           bpos.setXYZ(k, 0.5 * bpos.getX(k) + 0.5 * b[0], 0.5 * bpos.getY(k) + 0.5 * b[1], 0.5 * bpos.getZ(k) + 0.5 * b[2]); } }
       bpos.needsUpdate = true; window.dwMended = zone.length;
+    }
+    { // close the notches in the neckline behind each shoulder: single points where the edge dips 2-3 cm and comes back up
+      const ix2 = sk.geometry.index, faces = Array.from(ix2.array); w = weldR();
+      const dir = new Map(); // directed welded edge -> [a, b] real indices
+      for (let t = 0; t < faces.length; t += 3) for (let c = 0; c < 3; c++) { const a = faces[t + c], b = faces[t + (c + 1) % 3]; dir.set(w[a] + '>' + w[b], [a, b]); }
+      const bad = new Map(); for (const [k] of dir) { const [a, b] = k.split('>').map(Number); if (!dir.has(b + '>' + a)) { (bad.get(a) || bad.set(a, []).get(a)).push(b); (bad.get(b) || bad.set(b, []).get(b)).push(a); } }
+      const seen2 = new Set(); let best = null, bestY = -1e9;
+      for (const st of bad.keys()) { if (seen2.has(st)) continue; const loop = [st]; seen2.add(st); let cur = st;
+        for (;;) { const nx = bad.get(cur).find((x) => !seen2.has(x)); if (nx === undefined) break; loop.push(nx); seen2.add(nx); cur = nx; }
+        let y = 0; for (const a of loop) y += bpos.getY(a); y /= loop.length; if (loop.length > 8 && y > bestY) { bestY = y; best = loop; } }
+      let added = 0;
+      if (best) { const L = best.length, Y = (i) => bpos.getY(best[(i + L) % L]);
+        for (let i = 0; i < L; i++) if (Y(i) < Math.min(Y(i - 1), Y(i + 1)) - 0.012) {
+          const a = best[(i - 1 + L) % L], t = best[i], b = best[(i + 1) % L];
+          const e1 = dir.get(a + '>' + t) || dir.get(t + '>' + a), e2 = dir.get(t + '>' + b) || dir.get(b + '>' + t); if (!e1 || !e2) continue;
+          const ra = e1[0] === undefined ? a : (w[e1[0]] === a ? e1[0] : e1[1]), rt = w[e1[0]] === t ? e1[0] : e1[1], rb = w[e2[0]] === b ? e2[0] : e2[1];
+          if (dir.has(a + '>' + t)) faces.push(rt, ra, rb); else faces.push(ra, rt, rb);
+          added++; }
+        if (added) sk.geometry.setIndex(faces); }
+      window.dwNotches = added;
     }
   }
   // where the skinned tee is now (pose and sliders applied), in world space
