@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226t';
+const V = '20261226u';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -54,7 +54,8 @@ function resize() {
 }
 const ro = new ResizeObserver(resize); ro.observe(canvas);
 let lastT = performance.now();
-renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) || 0; lastT = t; stepRigs(dt); controls.update(); renderer.render(scene, camera); });
+const sims = [];   // live cloth on worn garments
+renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) || 0; lastT = t; stepRigs(dt); for (const q of sims) q.step(dt); controls.update(); renderer.render(scene, camera); });
 
 /* ---------- poses ---------- */
 // Each body has a rig: bind frames from the scan pose, one local rotation per bone for each pose,
@@ -145,6 +146,137 @@ async function skinModel(root, skinUrl, rigUrl, opt = {}) {
   return out[0];
 }
 
+
+/* ---------- live cloth ---------- */
+// A garment with a .sim file is simulated on the page: gravity, stretch and bending, a limit on how far each point may
+// swing from where the skinned garment would be, and collisions with the (posed, adjusted) body.
+async function attachSim(root, it, v1root) {
+  const base = it.model.replace(/\.glb$/, '.sim');
+  const meta = await fetch(bust(base + '.json')).then((r) => { if (!r.ok) throw new Error('no sim'); return r.json(); });
+  const buf = await fetch(bust(base + '.bin')).then((r) => r.arrayBuffer());
+  const TA = { float32: Float32Array, uint16: Uint16Array, uint8: Uint8Array }, A = {};
+  for (const [k, [dt, cnt, off]] of Object.entries(meta.arrays)) A[k] = new TA[dt](buf, off, cnt);
+  const meshes = []; root.traverse((o) => { if (o.isMesh) meshes.push(o); });
+  const counts = meshes.map((m) => m.geometry.attributes.position.count);
+  if (counts.join() !== meta.counts.join()) throw new Error('sim mesh mismatch');
+  const n = meta.n, rig = await rigFor(data.rigMorph);
+  // body-follow offsets (body v1 -> adjustable body) for the simulation points, as for skinned garments
+  let v1 = null; v1root.traverse((o) => { if (o.isMesh && !v1) v1 = o; });
+  const P1 = v1.geometry.attributes.position, bg = morphMesh.geometry, P2 = bg.attributes.position;
+  const names = Object.entries(morphMesh.morphTargetDictionary).sort((x, y) => x[1] - y[1]).map(([k]) => k);
+  const Dm = names.map((k) => bg.morphAttributes.position[morphMesh.morphTargetDictionary[k]]);
+  const fitBase = new Float32Array(n * 3), fitT = names.map(() => new Float32Array(n * 3));
+  for (let i = 0; i < n; i++) for (let k = 0; k < 4; k++) {
+    const wt = A.fitW[i * 4 + k] / 255; if (!wt) continue; const ia = A.fitA[i * 4 + k], ib = A.fitB[i * 4 + k];
+    fitBase[i * 3] += wt * (P2.getX(ib) - P1.getX(ia)); fitBase[i * 3 + 1] += wt * (P2.getY(ib) - P1.getY(ia)); fitBase[i * 3 + 2] += wt * (P2.getZ(ib) - P1.getZ(ia));
+    for (let t = 0; t < Dm.length; t++) { const d = Dm[t], T = fitT[t]; T[i * 3] += wt * d.getX(ib); T[i * 3 + 1] += wt * d.getY(ib); T[i * 3 + 2] += wt * d.getZ(ib); }
+  }
+  // body points used for collisions
+  const U = [...new Set(A.cand)], ui = new Map(U.map((v, j) => [v, j])), nu = U.length;
+  const candU = Uint16Array.from(A.cand, (v) => ui.get(v));
+  const bSI = bg.attributes.skinIndex, bSW = bg.attributes.skinWeight, bN = bg.attributes.normal;
+  const ub = new Float32Array(nu * 3), un = new Float32Array(nu * 3), ubm = new Float32Array(nu * 3);
+  const rest = new Float32Array(n * 3), tgt = new Float32Array(n * 3), tgt0 = new Float32Array(n * 3);
+  const x = new Float32Array(n * 3), xp = new Float32Array(n * 3), vel = new Float32Array(n * 3);
+  const M = new Float32Array(rig.n * 16), nrm = new Float32Array(n * 3);
+  let infKey = '';
+  function boneMats() { for (let i = 0; i < rig.n; i++) _m.multiplyMatrices(rig.G[i], rig.Bi[i]).toArray(M, i * 16); }
+  function lbs(px, py, pz, si, sw, o, out, k, nx) {   // 4-bone blend of point (and optionally a normal) into out[k]
+    let X = 0, Y = 0, Z = 0, NX = 0, NY = 0, NZ = 0;
+    for (let j = 0; j < 4; j++) {
+      const w = sw[o + j]; if (!w) continue; const m = si[o + j] * 16;
+      X += w * (M[m] * px + M[m + 4] * py + M[m + 8] * pz + M[m + 12]);
+      Y += w * (M[m + 1] * px + M[m + 5] * py + M[m + 9] * pz + M[m + 13]);
+      Z += w * (M[m + 2] * px + M[m + 6] * py + M[m + 10] * pz + M[m + 14]);
+      if (nx) { NX += w * (M[m] * nx[0] + M[m + 4] * nx[1] + M[m + 8] * nx[2]); NY += w * (M[m + 1] * nx[0] + M[m + 5] * nx[1] + M[m + 9] * nx[2]); NZ += w * (M[m + 2] * nx[0] + M[m + 6] * nx[1] + M[m + 10] * nx[2]); }
+    }
+    out[k] = X; out[k + 1] = Y; out[k + 2] = Z;
+    if (nx) { const l = Math.hypot(NX, NY, NZ) || 1; nx[0] = NX / l; nx[1] = NY / l; nx[2] = NZ / l; }
+  }
+  const gSW = Float32Array.from(A.skinWeight, (v) => v / 255), bswA = bSW.array, bsiA = bSI.array;
+  function targets(out) {
+    const inf = morphMesh.morphTargetInfluences, key = inf.join();
+    if (key !== infKey) {   // morph offsets only change when a body slider moves
+      infKey = key;
+      for (let i = 0; i < n * 3; i++) rest[i] = A.pos[i] + fitBase[i];
+      for (let t = 0; t < names.length; t++) { const w = inf[t]; if (!w) continue; const T = fitT[t]; for (let i = 0; i < n * 3; i++) rest[i] += w * T[i]; }
+      for (let j = 0; j < nu; j++) { const v = U[j]; let X = P2.getX(v), Y = P2.getY(v), Z = P2.getZ(v);
+        for (let t = 0; t < Dm.length; t++) { const w = inf[t]; if (w) { X += w * Dm[t].getX(v); Y += w * Dm[t].getY(v); Z += w * Dm[t].getZ(v); } }
+        ubm[j * 3] = X; ubm[j * 3 + 1] = Y; ubm[j * 3 + 2] = Z; }
+    }
+    boneMats();
+    for (let i = 0; i < n; i++) lbs(rest[i * 3], rest[i * 3 + 1], rest[i * 3 + 2], A.skinIndex, gSW, i * 4, out, i * 3, null);
+    const nv = [0, 0, 0];
+    for (let j = 0; j < nu; j++) { const v = U[j]; nv[0] = bN.getX(v); nv[1] = bN.getY(v); nv[2] = bN.getZ(v);
+      lbs(ubm[j * 3], ubm[j * 3 + 1], ubm[j * 3 + 2], bsiA, bswA, v * 4, ub, j * 3, nv); un[j * 3] = nv[0]; un[j * 3 + 1] = nv[1]; un[j * 3 + 2] = nv[2]; }
+  }
+  targets(tgt); x.set(tgt); tgt0.set(tgt);
+  // rendered meshes become plain meshes whose points follow the simulation
+  const rmesh = []; let off = 0;
+  meshes.forEach((mesh, mi) => {
+    const g = mesh.geometry; g.attributes.position.setUsage(THREE.DynamicDrawUsage);
+    const m2 = new THREE.Mesh(g, mesh.material); m2.name = mesh.name; m2.castShadow = mesh.castShadow; m2.frustumCulled = false;
+    mesh.parent.add(m2); mesh.parent.remove(mesh); rmesh.push([m2, off, counts[mi]]); off += counts[mi];
+  });
+  const F = A.faces, E = A.edges, Bp = A.bend, nE = A.restE.length, nB = A.restB.length;
+  const R = 0.006, SUB = 6, BEND = 0.12, G = 9.81;
+  function render() {
+    nrm.fill(0);
+    for (let f = 0; f < F.length; f += 3) {
+      const a = F[f] * 3, b = F[f + 1] * 3, c = F[f + 2] * 3;
+      const e1x = x[b] - x[a], e1y = x[b + 1] - x[a + 1], e1z = x[b + 2] - x[a + 2], e2x = x[c] - x[a], e2y = x[c + 1] - x[a + 1], e2z = x[c + 2] - x[a + 2];
+      const nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+      for (const q of [a, b, c]) { nrm[q] += nx; nrm[q + 1] += ny; nrm[q + 2] += nz; }
+    }
+    for (const [m2, o, cnt] of rmesh) {
+      const P = m2.geometry.attributes.position, pa = P.array;
+      for (let k = 0; k < cnt; k++) {
+        const r = o + k, f = A.embTri[r] * 3, a = F[f] * 3, b = F[f + 1] * 3, c = F[f + 2] * 3;
+        const v = A.embBar[r * 2], w = A.embBar[r * 2 + 1], u = 1 - v - w, h = A.embOff[r];
+        let nx = u * nrm[a] + v * nrm[b] + w * nrm[c], ny = u * nrm[a + 1] + v * nrm[b + 1] + w * nrm[c + 1], nz = u * nrm[a + 2] + v * nrm[b + 2] + w * nrm[c + 2];
+        const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+        pa[k * 3] = u * x[a] + v * x[b] + w * x[c] + h * nx; pa[k * 3 + 1] = u * x[a + 1] + v * x[b + 1] + w * x[c + 1] + h * ny; pa[k * 3 + 2] = u * x[a + 2] + v * x[b + 2] + w * x[c + 2] + h * nz;
+      }
+      P.needsUpdate = true; m2.geometry.computeVertexNormals(); m2.geometry.computeBoundingSphere();
+    }
+  }
+  function dist(arr, rl, cnt, k) {
+    for (let e = 0; e < cnt; e++) {
+      const a = arr[e * 2] * 3, b = arr[e * 2 + 1] * 3;
+      const dx = x[b] - x[a], dy = x[b + 1] - x[a + 1], dz = x[b + 2] - x[a + 2], d = Math.hypot(dx, dy, dz);
+      if (d < 1e-9) continue; const c = (d - rl[e]) / d * 0.5 * k;
+      x[a] += dx * c; x[a + 1] += dy * c; x[a + 2] += dz * c; x[b] -= dx * c; x[b + 1] -= dy * c; x[b + 2] -= dz * c;
+    }
+  }
+  let acc = 0, settle = 0;
+  const sim = { root, step(dt) {
+    acc = Math.min(acc + dt, 1 / 20); if (acc < 1 / 60) return; const fdt = acc; acc = 0;
+    tgt0.set(tgt); targets(tgt); const h = fdt / SUB;
+    for (let s = 1; s <= SUB; s++) {
+      const a = s / SUB;
+      for (let i = 0; i < n * 3; i += 3) { xp[i] = x[i]; xp[i + 1] = x[i + 1]; xp[i + 2] = x[i + 2];
+        vel[i + 1] -= G * h; x[i] += vel[i] * h; x[i + 1] += vel[i + 1] * h; x[i + 2] += vel[i + 2] * h; }
+      dist(E, A.restE, nE, 1.0); dist(Bp, A.restB, nB, BEND);
+      for (let i = 0; i < n; i++) {
+        const k = i * 3, md = A.maxd[i];
+        const tx = tgt0[k] + (tgt[k] - tgt0[k]) * a, ty = tgt0[k + 1] + (tgt[k + 1] - tgt0[k + 1]) * a, tz = tgt0[k + 2] + (tgt[k + 2] - tgt0[k + 2]) * a;
+        let dx = x[k] - tx, dy = x[k + 1] - ty, dz = x[k + 2] - tz; const d = Math.hypot(dx, dy, dz);
+        if (d > md) { const c = md / d; x[k] = tx + dx * c; x[k + 1] = ty + dy * c; x[k + 2] = tz + dz * c; }
+        // nearest nearby body point: stay at least R outside it
+        let best = -1, bd = 1e9;
+        for (let j = 0; j < 8; j++) { const q = candU[i * 8 + j] * 3; const ex = x[k] - ub[q], ey = x[k + 1] - ub[q + 1], ez = x[k + 2] - ub[q + 2], dd = ex * ex + ey * ey + ez * ez; if (dd < bd) { bd = dd; best = q; } }
+        const pen = (x[k] - ub[best]) * un[best] + (x[k + 1] - ub[best + 1]) * un[best + 1] + (x[k + 2] - ub[best + 2]) * un[best + 2];
+        if (pen < R) { const c = R - pen; x[k] += un[best] * c; x[k + 1] += un[best + 1] * c; x[k + 2] += un[best + 2] * c; }
+      }
+      const damp = 0.985;
+      for (let i = 0; i < n * 3; i++) vel[i] = (x[i] - xp[i]) / h * damp;
+    }
+    render();
+  } };
+  render(); sims.push(sim); root.userData.sim = sim; root.userData.fit = true; root.userData.skinnedAll = [];
+  return sim;
+}
+
 // Garments are draped on the first body (v1). To follow the adjustable body, each garment vertex is moved by the
 // difference between v1 and body v2 at its nearest body points, plus each body slider's own change there.
 // The file holds, per garment vertex, 4 v1 vertex indices, the 4 matching body-v2 vertex indices, then 4 weights (0-255).
@@ -168,7 +300,7 @@ function addFitTargets(g, n, buf, v1root, N = n, off = 0) {
 
 async function wear(slot) {
   const id = state[slot];
-  if (worn[slot]) { scene.remove(worn[slot]); worn[slot] = null; }
+  if (worn[slot]) { const k = sims.findIndex((q) => q.root === worn[slot]); if (k >= 0) sims.splice(k, 1); scene.remove(worn[slot]); worn[slot] = null; }
   const it = data.items.find((x) => x.id === id);
   if (!it || !it.model) return;
   $('loading').hidden = false; $('loading').textContent = `Loading ${it.name}…`;
@@ -177,7 +309,10 @@ async function wear(slot) {
     let fitted = false;
     try {
       await ensureMorph(); const v1 = await load(data.body);
-      await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rigMorph, { fitUrl: it.model.replace(/\.glb$/, '.fit.bin'), v1 });
+      let live = !!m.userData.sim;
+      if (live && !sims.includes(m.userData.sim)) sims.push(m.userData.sim);
+      if (it.sim && !m.userData.sim && !m.userData.skinned) { try { await attachSim(m, it, v1); live = true; } catch (e) { console.warn('live cloth', e); } }
+      if (!live && !m.userData.sim) await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rigMorph, { fitUrl: it.model.replace(/\.glb$/, '.fit.bin'), v1 });
       fitted = true;
     } catch (e) { console.warn('garment fit', e); }
     if (!fitted && !m.userData.skinned) { try { await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rig); } catch (e) {} }
