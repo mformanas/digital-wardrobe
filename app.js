@@ -643,7 +643,7 @@ async function nedoOn(m, it) {
       let Ps = P.map((q) => q.clone()); for (let it = 0; it < 6; it++) Ps = Ps.map((q, i) => q.clone().multiplyScalar(0.5).addScaledVector(Ps[(i + 1) % m], 0.25).addScaledVector(Ps[(i - 1 + m) % m], 0.25));
       for (let i = 0; i < m; i++) Ps[i].y = Math.max(Ps[i].y, P[i].y);
       // where the tee's edge folds back on itself at a seam, the band's bottom reaches down to the lowest point nearby, covering the fold
-      const lowY = P.map((q, i) => { let y = q.y; for (let d = -3; d <= 3; d++) y = Math.min(y, P[(i + d + m) % m].y); return y; });
+      const lowY = P.map((q, i) => { let y = q.y; for (let d = -5; d <= 5; d++) y = Math.min(y, P[(i + d + m) % m].y - 0.008 * (1 - Math.abs(d) / 6)); return y; });
       const nrm = L.map((a) => new THREE.Vector3(NN.getX(a), NN.getY(a), NN.getZ(a)).normalize());
       for (let i = 0; i < m; i++) { const out = new THREE.Vector3(P[i].x - c.x, 0, P[i].z - c.z).normalize(); if (nrm[i].dot(out) < 0) nrm[i].negate(); }
       let dirs = L.map((a, i) => { const inner = [...nbr.get(a)].filter((b) => !nset.has(b)); const q = new THREE.Vector3();
