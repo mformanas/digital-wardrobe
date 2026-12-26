@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226v';
+const V = '20261226w';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -233,23 +233,28 @@ async function attachSim(root, it, v1root) {
     let v = Math.max(0, A.embBar[r * 2]), w = Math.max(0, A.embBar[r * 2 + 1]), u = Math.max(0, 1 - A.embBar[r * 2] - A.embBar[r * 2 + 1]); const t = u + v + w;
     ebc[r * 3] = u / t; ebc[r * 3 + 1] = v / t; ebc[r * 3 + 2] = w / t;
   }
+  const etv = new Uint32Array(ebc.length);   // the three simulation points of each rendered vertex
+  for (let r = 0; r < ebc.length / 3; r++) { const f = A.embTri[r] * 3; etv[r * 3] = F[f]; etv[r * 3 + 1] = F[f + 1]; etv[r * 3 + 2] = F[f + 2]; }
+  const fo = new Float32Array(n * 3), dsp = new Float32Array(n * 3); let frame = 0;
   function render() {
+    for (let i = 0; i < n * 3; i++) { fo[i] = rest[i] - A.pos[i]; dsp[i] = x[i] - tgt[i]; }
+    frame++;
     for (let ri = 0; ri < rmesh.length; ri++) {
       const [m2, o, cnt] = rmesh[ri], P = m2.geometry.attributes.position, pa = P.array, rb = rbind[ri];
       for (let k = 0; k < cnt; k++) {
-        const r = o + k, f = A.embTri[r] * 3, c3 = [F[f], F[f + 1], F[f + 2]], bw = [ebc[r * 3], ebc[r * 3 + 1], ebc[r * 3 + 2]];
+        const r3 = (o + k) * 3;
         let m0 = 0, m1 = 0, m2_ = 0, m3 = 0, m4 = 0, m5 = 0, m6 = 0, m7 = 0, m8 = 0, m9 = 0, m10 = 0, m11 = 0, ox = 0, oy = 0, oz = 0, dx = 0, dy = 0, dz = 0;
         for (let q = 0; q < 3; q++) {
-          const p = c3[q], w = bw[q]; if (!w) continue; const a12 = p * 12, p3 = p * 3;
-          m0 += w * Am[a12]; m1 += w * Am[a12 + 1]; m2_ += w * Am[a12 + 2]; m3 += w * Am[a12 + 3]; m4 += w * Am[a12 + 4]; m5 += w * Am[a12 + 5];
-          m6 += w * Am[a12 + 6]; m7 += w * Am[a12 + 7]; m8 += w * Am[a12 + 8]; m9 += w * Am[a12 + 9]; m10 += w * Am[a12 + 10]; m11 += w * Am[a12 + 11];
-          ox += w * (rest[p3] - A.pos[p3]); oy += w * (rest[p3 + 1] - A.pos[p3 + 1]); oz += w * (rest[p3 + 2] - A.pos[p3 + 2]);
-          dx += w * (x[p3] - tgt[p3]); dy += w * (x[p3 + 1] - tgt[p3 + 1]); dz += w * (x[p3 + 2] - tgt[p3 + 2]);
+          const w = ebc[r3 + q]; if (w === 0) continue; const p = etv[r3 + q], a = p * 12, p3 = p * 3;
+          m0 += w * Am[a]; m1 += w * Am[a + 1]; m2_ += w * Am[a + 2]; m3 += w * Am[a + 3]; m4 += w * Am[a + 4]; m5 += w * Am[a + 5];
+          m6 += w * Am[a + 6]; m7 += w * Am[a + 7]; m8 += w * Am[a + 8]; m9 += w * Am[a + 9]; m10 += w * Am[a + 10]; m11 += w * Am[a + 11];
+          ox += w * fo[p3]; oy += w * fo[p3 + 1]; oz += w * fo[p3 + 2]; dx += w * dsp[p3]; dy += w * dsp[p3 + 1]; dz += w * dsp[p3 + 2];
         }
-        const px = rb[k * 3] + ox, py = rb[k * 3 + 1] + oy, pz = rb[k * 3 + 2] + oz;
-        pa[k * 3] = m0 * px + m3 * py + m6 * pz + m9 + dx; pa[k * 3 + 1] = m1 * px + m4 * py + m7 * pz + m10 + dy; pa[k * 3 + 2] = m2_ * px + m5 * py + m8 * pz + m11 + dz;
+        const k3 = k * 3, px = rb[k3] + ox, py = rb[k3 + 1] + oy, pz = rb[k3 + 2] + oz;
+        pa[k3] = m0 * px + m3 * py + m6 * pz + m9 + dx; pa[k3 + 1] = m1 * px + m4 * py + m7 * pz + m10 + dy; pa[k3 + 2] = m2_ * px + m5 * py + m8 * pz + m11 + dz;
       }
-      P.needsUpdate = true; m2.geometry.computeVertexNormals(); m2.geometry.computeBoundingSphere();
+      P.needsUpdate = true;
+      if (frame % 2 === 1 || frame < 3) m2.geometry.computeVertexNormals();
     }
   }
   function dist(arr, rl, cnt, k) {
@@ -263,7 +268,7 @@ async function attachSim(root, it, v1root) {
   let acc = 0, settle = 0;
   const sim = { root, step(dt) {
     acc = Math.min(acc + dt, 1 / 20); if (acc < 1 / 60) return; const fdt = acc; acc = 0;
-    tgt0.set(tgt); targets(tgt); const h = fdt / SUB;
+    const T0 = performance.now(); tgt0.set(tgt); targets(tgt); const h = fdt / SUB; const T1 = performance.now();
     for (let s = 1; s <= SUB; s++) {
       const a = s / SUB;
       for (let i = 0; i < n * 3; i += 3) { xp[i] = x[i]; xp[i + 1] = x[i + 1]; xp[i + 2] = x[i + 2];
@@ -284,7 +289,7 @@ async function attachSim(root, it, v1root) {
       const damp = 0.985;
       for (let i = 0; i < n * 3; i++) vel[i] = (x[i] - xp[i]) / h * damp;
     }
-    render();
+    const T2 = performance.now(); render(); sim.ms = [T1 - T0, T2 - T1, performance.now() - T2];
   } };
   render(); sims.push(sim); root.userData.sim = sim; root.userData.fit = true; root.userData.skinnedAll = [];
   return sim;
