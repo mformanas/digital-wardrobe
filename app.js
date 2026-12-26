@@ -954,7 +954,8 @@ function blankFace() {
   for (const i of sel) { const q = base.out.get(i); for (const k of members.get(i)) P.setXYZ(k, q[0], q[1], q[2]); }
   if (drop.size) { const keep = []; for (let t = 0; t < ix.length; t += 3) if (!drop.has(t)) keep.push(ix[t], ix[t + 1], ix[t + 2]); g.setIndex(keep); }
   P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
-  g.dispose();   // the renderer keeps body shapes on the GPU; this makes it upload the new head shapes
+  // the renderer keeps body shapes on the GPU per geometry: hand it a fresh geometry so the new head shapes are used
+  const g2 = g.clone(); morphMesh.geometry = g2; g.dispose();
   window.dwFaceFit = { H: +base.H.toFixed(3), W: +base.Wd.toFixed(3), D: +base.D.toFixed(3), JW: +base.JW.toFixed(3), inside: drop.size, reshaped };
 }
 function buildHair() {
