@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227n';
+const V = '20261227o';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -361,15 +361,16 @@ function tuckUnderHands(pos) {
   let moved = 0;
   for (let k = 0; k < pos.length / 3; k++) {
     const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2];
-    if (x < lo[0] - 0.03 || x > hi[0] + 0.03 || y < lo[1] - 0.03 || y > hi[1] + 0.03 || z < lo[2] - 0.03 || z > hi[2] + 0.03) continue;
+    if (x < lo[0] - 0.07 || x > hi[0] + 0.07 || y < lo[1] - 0.07 || y > hi[1] + 0.07 || z < lo[2] - 0.07 || z > hi[2] + 0.07) continue;
     let dh = 1e9; for (const h of hands) { const d = (x - world[h * 3]) ** 2 + (y - world[h * 3 + 1]) ** 2 + (z - world[h * 3 + 2]) ** 2; if (d < dh) dh = d; }
-    if (dh > 0.025 * 0.025) continue;
+    if (dh > 0.07 * 0.07) continue;
     let q = -1, dq = 1e9; for (const b of near) { const d = (x - world[b * 3]) ** 2 + (y - world[b * 3 + 1]) ** 2 + (z - world[b * 3 + 2]) ** 2; if (d < dq) { dq = d; q = b; } }
-    if (q < 0) continue;
+    // tuck it when the hand is about as close as the body: the cloth is over or inside the hand, not beside it
+    if (q < 0 || Math.sqrt(dh) > Math.sqrt(dq) + 0.01) continue;
     const qx = world[q * 3], qy = world[q * 3 + 1], qz = world[q * 3 + 2], l = Math.sqrt(dq) || 1;
     pos[k * 3] = qx + (x - qx) / l * 0.005; pos[k * 3 + 1] = qy + (y - qy) / l * 0.005; pos[k * 3 + 2] = qz + (z - qz) / l * 0.005; moved++;
   }
-  return moved;
+  window.dwTucked = moved; return moved;
 }
 async function nedoOn(m, it) {
   if (m.userData.drape) { const d = m.userData.drape; if (!drapes.includes(d)) { d.on(); drapes.push(d); } return; }
