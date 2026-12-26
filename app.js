@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261228c';
+const V = '20261228d';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -529,15 +529,34 @@ async function nedoOn(m, it) {
       for (const st of bad.keys()) { if (seen2.has(st)) continue; const loop = [st]; seen2.add(st); let cur = st;
         for (;;) { const nx = bad.get(cur).find((x) => !seen2.has(x)); if (nx === undefined) break; loop.push(nx); seen2.add(nx); cur = nx; }
         let y = 0; for (const a of loop) y += bpos.getY(a); y /= loop.length; if (loop.length > 8 && y > bestY) { bestY = y; best = loop; } }
-      let added = 0;
+      let added = 0; const tips = [];
       if (best) { const L = best.length, Y = (i) => bpos.getY(best[(i + L) % L]);
         for (let i = 0; i < L; i++) if (Y(i) < Math.min(Y(i - 1), Y(i + 1)) - 0.012) {
           const a = best[(i - 1 + L) % L], t = best[i], b = best[(i + 1) % L];
           const e1 = dir.get(a + '>' + t) || dir.get(t + '>' + a), e2 = dir.get(t + '>' + b) || dir.get(b + '>' + t); if (!e1 || !e2) continue;
           const ra = e1[0] === undefined ? a : (w[e1[0]] === a ? e1[0] : e1[1]), rt = w[e1[0]] === t ? e1[0] : e1[1], rb = w[e2[0]] === b ? e2[0] : e2[1];
           if (dir.has(a + '>' + t)) faces.push(rt, ra, rb); else faces.push(ra, rt, rb);
-          added++; }
+          tips.push([a, t, b]); added++; }
         if (added) sk.geometry.setIndex(faces); }
+      if (tips.length) { // bring each notch tip up beside the neckline, then smooth round it, in both shapes
+        const mem = new Map(); for (let i = 0; i < n; i++) (mem.get(w[i]) || mem.set(w[i], []).get(w[i])).push(i);
+        const nbr = new Map(); for (let t = 0; t < faces.length; t += 3) for (let c = 0; c < 3; c++) { const a = w[faces[t + c]], b = w[faces[t + (c + 1) % 3]]; (nbr.get(a) || nbr.set(a, new Set()).get(a)).add(b); (nbr.get(b) || nbr.set(b, new Set()).get(b)).add(a); }
+        const setBoth = (i, r, b) => { for (const k of mem.get(i)) { for (let c = 0; c < 3; c++) rest[k * 3 + c] = r[c]; bpos.setXYZ(k, b[0], b[1], b[2]); } };
+        const zone = new Set();
+        for (const [a, t, b] of tips) {
+          const r = [0, 0, 0], bb = [0, 0, 0];
+          for (let c = 0; c < 3; c++) { const mr = (rest[a * 3 + c] + rest[b * 3 + c]) / 2, mb = (bpos.getComponent(a, c) + bpos.getComponent(b, c)) / 2; r[c] = mr; bb[c] = mb; }
+          const dr = [rest[t * 3] - r[0], rest[t * 3 + 1] - r[1], rest[t * 3 + 2] - r[2]], lr = Math.hypot(...dr) || 1;
+          const db = [bpos.getX(t) - bb[0], bpos.getY(t) - bb[1], bpos.getZ(t) - bb[2]], lb = Math.hypot(...db) || 1;
+          setBoth(t, r.map((x, c) => x + dr[c] / lr * 0.006), bb.map((x, c) => x + db[c] / lb * 0.006));
+          for (let i = 0; i < n; i++) if (w[i] === i && Math.hypot(rest[i * 3] - rest[t * 3], rest[i * 3 + 1] - rest[t * 3 + 1], rest[i * 3 + 2] - rest[t * 3 + 2]) < 0.03) zone.add(i);
+        }
+        const boundary = new Set(); for (const L of [best]) for (const x of L) boundary.add(x);
+        for (let it = 0; it < 12; it++) for (const i of zone) { if (boundary.has(i)) continue; const nb = nbr.get(i); if (!nb) continue; const r = [0, 0, 0], b = [0, 0, 0];
+          for (const j of nb) for (let c = 0; c < 3; c++) { r[c] += rest[j * 3 + c] / nb.size; b[c] += bpos.getComponent(j, c) / nb.size; }
+          setBoth(i, [0, 1, 2].map((c) => 0.5 * rest[i * 3 + c] + 0.5 * r[c]), [0, 1, 2].map((c) => 0.5 * bpos.getComponent(i, c) + 0.5 * b[c])); }
+        bpos.needsUpdate = true;
+      }
       window.dwNotches = added;
     }
   }
@@ -576,13 +595,43 @@ async function nedoOn(m, it) {
     const nearNeck = (v) => { let best = 1e9; for (let j = 0; j < neck.length; j += 2) { const a = neck[j]; best = Math.min(best, (v.x - bp.getX(a)) ** 2 + (v.y - bp.getY(a)) ** 2 + (v.z - bp.getZ(a)) ** 2); } return best < 0.045 * 0.045; };
     const list = [{ mesh: sk, sel: nearNeck }]; if (collarM) list.push({ mesh: collarM, sel: () => true });
     window.dwSmoothed = smoothNeckSkin(rig, list, c);
-    if (collarM) { // thicken the band outwards a little, so the tee's neck edge stays tucked under it
-      const g = collarM.geometry; if (!g.attributes.normal) g.computeVertexNormals();
-      const P = g.attributes.position, N = g.attributes.normal;
-      for (let i = 0; i < P.count; i++) { let rx = P.getX(i) - c.x, rz = P.getZ(i) - c.z; const l = Math.hypot(rx, rz) || 1; rx /= l; rz /= l;
-        if (N.getX(i) * rx + N.getZ(i) * rz > 0.2) P.setXYZ(i, P.getX(i) + rx * 0.005, P.getY(i), P.getZ(i) + rz * 0.005); }
-      P.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); }
-    if (collarM) { collarM.material = collarM.material.clone(); collarM.material.polygonOffset = true; collarM.material.polygonOffsetFactor = -1; collarM.material.polygonOffsetUnits = -4; }
+    if (collarM) { // a fresh ribbed band along the mended neckline: even, 2.2 cm tall, sitting just outside the tee
+      const nset = new Set(neck), adj = new Map();
+      for (const a of neck) adj.set(a, [...nbr.get(a)].filter((b) => nset.has(b) && edgeCount.get(a < b ? a + '_' + b : b + '_' + a) === 1));
+      const L = [neck[0]]; let prev = -1, cur = neck[0];
+      for (;;) { const nx = adj.get(cur).find((b) => b !== prev); if (nx === undefined || nx === neck[0]) break; L.push(nx); prev = cur; cur = nx; if (L.length > neck.length) break; }
+      const m = L.length, Pp = L.map((a) => new THREE.Vector3(bp.getX(a), bp.getY(a), bp.getZ(a)));
+      if (!sk.geometry.attributes.normal) sk.geometry.computeVertexNormals();
+      const NN = sk.geometry.attributes.normal;
+      let P = Pp.map((q) => q.clone());
+      for (let it = 0; it < 6; it++) P = P.map((q, i) => q.clone().multiplyScalar(0.5).addScaledVector(P[(i + 1) % m], 0.25).addScaledVector(P[(i - 1 + m) % m], 0.25));
+      const nrm = L.map((a) => new THREE.Vector3(NN.getX(a), NN.getY(a), NN.getZ(a)).normalize());
+      for (let i = 0; i < m; i++) { const out = new THREE.Vector3(P[i].x - c.x, 0, P[i].z - c.z).normalize(); if (nrm[i].dot(out) < 0) nrm[i].negate(); }
+      let dirs = L.map((a, i) => { const inner = [...nbr.get(a)].filter((b) => !nset.has(b)); const q = new THREE.Vector3();
+        if (inner.length) { for (const b of inner) q.add(new THREE.Vector3(bp.getX(b), bp.getY(b), bp.getZ(b))); q.multiplyScalar(1 / inner.length); } else q.copy(P[i]).addScaledVector(nrm[i], -0.01);
+        const d = Pp[i].clone().sub(q); d.addScaledVector(nrm[i], -d.dot(nrm[i])); return d.normalize(); });
+      for (let it = 0; it < 30; it++) dirs = dirs.map((d, i) => d.clone().multiplyScalar(0.5).addScaledVector(dirs[(i + 1) % m], 0.25).addScaledVector(dirs[(i - 1 + m) % m], 0.25).normalize());
+      dirs = dirs.map((d) => d.add(new THREE.Vector3(0, 0.35, 0)).normalize());
+      const K = 5, BANDH = 0.022, OVL = 0.006, pos = [], uv = [], idx = [], src = [];
+      const seg = P.map((q, i) => q.distanceTo(P[(i + 1) % m])); let acc = 0; const arc = seg.map((x) => { const a0 = acc; acc += x; return a0; });
+      for (let k = 0; k <= K; k++) for (let i = 0; i <= m; i++) { const j = i % m, f = k / K;
+        const q = P[j].clone().addScaledVector(dirs[j], (BANDH + OVL) * f - OVL).addScaledVector(nrm[j], 0.0035 * (1 - f) + 0.0015 * f);
+        pos.push(q.x, q.y, q.z); uv.push((i < m ? arc[j] : acc) / 0.04, f); src.push(L[j]); }
+      for (let k = 0; k < K; k++) for (let i = 0; i < m; i++) { const a = k * (m + 1) + i, b = a + 1, d = a + (m + 1), e = d + 1; idx.push(a, b, e, a, e, d); }
+      const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2)); g.setIndex(idx);
+      const SI = sk.geometry.attributes.skinIndex, SW = sk.geometry.attributes.skinWeight, cnt = src.length;
+      const si = new Uint16Array(cnt * 4), sw = new Float32Array(cnt * 4);
+      src.forEach((a, v) => { for (let k = 0; k < 4; k++) { si[v * 4 + k] = SI.getComponent(a, k); sw[v * 4 + k] = SW.getComponent(a, k); } });
+      g.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
+      const MA = sk.geometry.morphAttributes.position;
+      if (MA && MA.length) { g.morphTargetsRelative = sk.geometry.morphTargetsRelative;
+        g.morphAttributes.position = MA.map((att) => { const arr = new Float32Array(cnt * 3); src.forEach((a, v) => { arr[v * 3] = att.getX(a); arr[v * 3 + 1] = att.getY(a); arr[v * 3 + 2] = att.getZ(a); }); return new THREE.Float32BufferAttribute(arr, 3); }); }
+      g.computeVertexNormals(); g.computeBoundingSphere();
+      collarM.geometry = g; collarM.updateMorphTargets && collarM.updateMorphTargets();
+      if (sk.morphTargetInfluences && collarM.morphTargetInfluences) { collarM.morphTargetDictionary = { ...sk.morphTargetDictionary }; collarM.morphTargetInfluences = sk.morphTargetInfluences; }
+      window.dwCollar = m;
+    }
+    if (collarM) { collarM.material = collarM.material.clone(); collarM.material.polygonOffset = true; collarM.material.side = THREE.DoubleSide; collarM.material.polygonOffsetFactor = -1; collarM.material.polygonOffsetUnits = -4; }
   }
   updateHandsOff(drape);
   const geo = sk.geometry.clone(); geo.morphAttributes = {}; geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
