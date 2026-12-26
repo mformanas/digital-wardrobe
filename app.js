@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227l';
+const V = '20261227m';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -377,10 +377,21 @@ async function nedoOn(m, it) {
   const cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006,
     material: { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 } });
   sk.visible = false;
-  let busy = false;
+  let busy = false, snap = false;
   const rec = { root: m, mesh, cloth,
     step(dt) {
       if (busy) return;
+      // while the body moves to a new pose, show the skinned tee; once it stands still, start the cloth from there,
+      // so hands that come to rest on the tee press it in rather than dragging it along on the way
+      if (rig.t < 1) { if (!snap) { snap = true; mesh.visible = false; sk.visible = true; } return; }
+      if (snap) {
+        snap = false; rig.skeleton.update(); m.updateMatrixWorld(true);
+        const st = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(st, i * 3);
+        const w = new Float32Array(cloth.initial.length);
+        for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) w[3 * cloth.vertexMap[i] + c] = st[3 * i + c];
+        cloth.initial = w; cloth.solverStart = cloth.compact(w); cloth.reset(); drape.placeColliders();
+        mesh.visible = true; sk.visible = false;
+      }
       rig.skeleton.update(); m.updateMatrixWorld(true);
       for (const i of pins) cloth.setPinPosition(i, skinnedWorld(i, v));
       busy = true; Promise.resolve(drape.step(Math.min(dt, 1 / 30))).finally(() => { busy = false; });
