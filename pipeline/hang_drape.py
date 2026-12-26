@@ -18,9 +18,9 @@ ramp = wood.node_tree.nodes.new('ShaderNodeValToRGB'); ramp.color_ramp.elements[
 wood.node_tree.links.new(nz.outputs['Fac'], ramp.inputs['Fac']); wood.node_tree.links.new(ramp.outputs['Color'], b.inputs['Base Color'])
 metal = bpy.data.materials.new('metal'); metal.use_nodes = True; b = metal.node_tree.nodes['Principled BSDF']
 b.inputs['Base Color'].default_value = (0.8, 0.8, 0.82, 1); b.inputs['Metallic'].default_value = 1.0; b.inputs['Roughness'].default_value = 0.22
-HW = 0.215
+HW = float(os.environ.get('HW', '0.215'))
 xs = np.linspace(-HW, HW, 41)
-bar = [(x, 0, ZB - 0.085 * (abs(x) / HW) ** 1.6) for x in xs]
+bar = [(x, 0, ZB - float(os.environ.get('DROP', '0.085')) * (abs(x) / HW) ** float(os.environ.get('POW', '1.6'))) for x in xs]
 hanger = tube('bar', bar, 0.011, wood)
 hook = [(0, 0, ZB + 0.008), (0, 0, ZB + 0.06)] + [(0.035 * math.sin(t), 0, ZB + 0.095 + 0.035 * math.cos(t)) for t in np.linspace(math.pi, -math.pi * 0.55, 30)]
 hk = tube('hook', hook, 0.0028, metal)

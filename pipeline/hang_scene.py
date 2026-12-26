@@ -6,6 +6,8 @@ bpy.ops.wm.open_mainfile(filepath=f'{W}/hang/{GID}_hung.blend')  # has the hange
 sc = bpy.context.scene
 for o in list(sc.objects):
     if o.type == 'MESH' and o.name not in ('bar_m', 'hook_m'): bpy.data.objects.remove(o)
+bar = bpy.data.objects.get('bar_m')
+if bar: bar.scale[0] = float(os.environ.get('BARX', '0.94'))
 D = np.load(NPZ); V, F, UV = D['V'], D['F'], D['UV']
 me = bpy.data.meshes.new(GID); me.from_pydata(V.tolist(), [], F.tolist()); me.update()
 uv = me.uv_layers.new(name='UVMap'); uvd = UV.reshape(-1, 2)
