@@ -671,7 +671,8 @@ async function nedoOn(m, it) {
   let shapeKey = '';   // which body shape the cloth's rest shape was made for
   mesh.userData.slot = it.slot;
   mesh.material = mesh.material.clone();
-  if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.12, 0.12); mesh.material.roughness = 0.92; }
+  if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.2, 0.2); mesh.material.roughness = 0.92;
+    for (const t of [mesh.material.map, mesh.material.normalMap]) if (t) { t.anisotropy = 8; t.needsUpdate = true; } }   // pinstripes stay crisp at an angle
   else { mesh.material.polygonOffset = true; mesh.material.polygonOffsetFactor = -1.5; mesh.material.polygonOffsetUnits = -6; }   // the tee wins where it meets the jeans' waistband
   // near the neckline the cloth eases into the shape the collar band follows: full at the neck edge, fading out over 1.5 cm,
   // so the band and the cloth meet cleanly with no ridge and no cloth poking over the collar
