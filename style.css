@@ -86,9 +86,10 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font
 [hidden]{display:none!important}
 .sexseg{margin-bottom:10px}.sexseg button{flex:1}.basics{margin-bottom:8px}.basics .sl output{min-width:52px}
 .poses{position:absolute;left:12px;top:12px;right:12px;display:flex;flex-wrap:wrap;gap:6px}
-.poses button{min-height:36px;padding:0 12px;border:1px solid var(--line);background:var(--panel);border-radius:18px;font-size:13px}
-.poses .sep{width:1px;align-self:stretch;margin:4px 4px;background:var(--line)}
-.poses .on{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.poses button{min-height:36px;padding:0 14px;border:1px solid #c9c4bb;background:rgba(255,255,255,.85);color:#3a3631;border-radius:18px;font-size:13px;font-weight:500}
+.poses .sep{width:1px;align-self:stretch;margin:4px 4px;background:#b9b3a9}
+.poses .on{background:#c8371e;color:#fff;border-color:#c8371e;font-weight:700;box-shadow:0 1px 4px rgba(0,0,0,.25)}
+.poses .on::before{content:'✓ '}
 .skins{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .skins button{width:34px;height:34px;border-radius:50%;border:2px solid var(--line);padding:0}
 .skins button.on{border-color:var(--ink);box-shadow:0 0 0 2px var(--panel) inset}
