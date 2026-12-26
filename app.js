@@ -501,7 +501,8 @@ async function nedoOn(m, it) {
     const torsoBone = rig.r.bones.map((b) => /^(root|pelvis|spine|upperleg01)/.test(b)), torso = new Uint8Array(nb);
     for (let i = 0; i < nb; i++) { let w = 0; for (let k = 0; k < 4; k++) if (torsoBone[si.getComponent(i, k)]) w += sw.getComponent(i, k); torso[i] = w > 0.5 ? 1 : 0; }
     drapeTorso = torso;
-    const body = drape.addMesh(morphMesh, { margin: 0.01, triangles: (a, b, c) => !(drapeHandsOff && (drapeHand[a] || drapeHand[b] || drapeHand[c])) });
+    const body = drape.addMesh(morphMesh, { margin: 0.006,   // more than ~8 mm puts the pinned waistband inside the body's keep-out zone and the jeans blow apart
+      triangles: (a, b, c) => !(drapeHandsOff && (drapeHand[a] || drapeHand[b] || drapeHand[c])) });
     body.vertexMargin = hand; drapeHand = hand;
     drape.addPlane(new THREE.Vector3(0, 1, 0), -0.015);   // just under the platform top: hems rest there (a plane above the starting hem would throw the cloth)
     return drape;
@@ -715,9 +716,26 @@ async function nedoOn(m, it) {
   for (let i = 0; i < n; i++) { let d = 1e9; for (let j = 0; j < neck.length; j++) { const a = neck[j]; d = Math.min(d, (bp.getX(i) - bp.getX(a)) ** 2 + (bp.getY(i) - bp.getY(a)) ** 2 + (bp.getZ(i) - bp.getZ(a)) ** 2); }
     d = Math.sqrt(d); if (d < 0.015) { const t = 1 - d / 0.015; band.push(i); bandW.push(t * t * (3 - 2 * t)); } }
   const sv = new THREE.Vector3();
+  // Hard safety: a sample of the cloth's edges is checked on every frame before it is drawn. If any edge has stretched to
+  // over 2.5 times its length, or a point is lost, the frame is never shown: the fitted garment shows instead and the cloth
+  // starts again from the body. If that keeps happening, the garment stays fitted until something changes.
+  const ix0 = mesh.geometry.index.array, edgeA = [], edgeB = [];
+  for (let t = 0; t < ix0.length; t += 15) { edgeA.push(ix0[t]); edgeB.push(ix0[t + 1]); edgeA.push(ix0[t + 1]); edgeB.push(ix0[t + 2]); }
+  let edgeL = null; const setEdgeRef = (ref) => { edgeL = new Float32Array(edgeA.length); for (let k = 0; k < edgeA.length; k++) { const a = edgeA[k] * 3, b = edgeB[k] * 3;
+    edgeL[k] = Math.max(1e-3, Math.hypot(ref[a] - ref[b], ref[a + 1] - ref[b + 1], ref[a + 2] - ref[b + 2])); } };
+  setEdgeRef(rest);
+  const blowTimes = []; let dead = false, revive = false;
+  function blowup() { mesh.visible = false; sk.visible = true; snap = true; window.dwBlowups = (window.dwBlowups || 0) + 1;
+    const now = performance.now(); blowTimes.push(now); while (blowTimes.length && now - blowTimes[0] > 15000) blowTimes.shift();
+    if (blowTimes.length >= 3 && !dead) { dead = true; try { drape.removeCloth(cloth); } catch (e) {} window.dwFallback = it.id; } }
   const wrapWrite = (cl) => { const write0 = cl.write.bind(cl); cl.write = (positions) => {
     write0(positions);
     const P = mesh.geometry.attributes.position;
+    { const a0 = P.array; let worst = 0;
+      for (let k = 0; k < edgeA.length; k++) { const a = edgeA[k] * 3, b = edgeB[k] * 3, l = Math.hypot(a0[a] - a0[b], a0[a + 1] - a0[b + 1], a0[a + 2] - a0[b + 2]) / edgeL[k];
+        if (!(l < 1e9)) { worst = 1e9; break; } if (l > worst) worst = l; }
+      window.dwStretch = worst;
+      if (!(worst < 2.5)) { blowup(); return; } }
     for (let k = 0; k < band.length; k++) { const i = band[k], w = bandW[k]; skinnedWorld(i, sv);
       P.setXYZ(i, P.getX(i) + (sv.x - P.getX(i)) * w, P.getY(i) + (sv.y - P.getY(i)) * w, P.getZ(i) + (sv.z - P.getZ(i)) * w); }
     if (it.slot === 'bottom') {   // where the tee hangs over the jeans, draw the jeans' top a little in, so the tee always covers it
@@ -755,7 +773,8 @@ async function nedoOn(m, it) {
       if (sz !== 1 || ln !== 1) for (let i = 0; i < n; i++) { R[3 * i] = cx + (R[3 * i] - cx) * sz; R[3 * i + 1] = top + (R[3 * i + 1] - top) * ln; R[3 * i + 2] = cz + (R[3 * i + 2] - cz) * sz; }
       // a smaller or shorter garment starts already shrunk, so it never starts stretched (that throws the cloth apart)
       shrinkStart(A); }
-    drape.removeCloth(cloth);
+    if (!dead) drape.removeCloth(cloth); dead = false; revive = false;
+    setEdgeRef(R);
     mesh.geometry.attributes.position.array.set(R); mesh.geometry.attributes.position.needsUpdate = true; mesh.updateMatrixWorld(true);
     const st = Float32Array.from(A); if (it.slot === 'top') tuckUnderHands(st);
     cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: st }, contactRadius: 0.006, material: fabric });
@@ -773,6 +792,12 @@ async function nedoOn(m, it) {
   const rec = { root: m, mesh, cloth, get busy() { return drapeBusy; },
     step(dt) {
       if (drapeBusy || rebuilding) return false;
+      if (dead) {   // fitted garment showing: make the cloth again once the pose has settled and something changed (or it was put back on)
+        if (rig.t < 1) { revive = true; return true; }
+        if (!revive && keyNow() === shapeKey) return true;
+        rebuilding = true; blowTimes.length = 0; rebuildForBody().catch((e) => { window.dwErr = 'rebuild ' + e; }).finally(() => { rebuilding = false; snap = true; });
+        return false;
+      }
       if (keyNow() !== shapeKey) {   // body shape changed: show the fitted garment while it settles, then remake the cloth
         if (!changedAt) { changedAt = performance.now(); mesh.visible = false; sk.visible = true; }
         if (performance.now() - changedAt < 350) return false;
@@ -805,8 +830,8 @@ async function nedoOn(m, it) {
       return { worst, wi, pinned: pins.includes(wi), at: [P.getX(wi), P.getY(wi), P.getZ(wi)], fit: [v.x, v.y, v.z], bind: [bp.getX(wi), bp.getY(wi), bp.getZ(wi)], pins: pins.length }; },
     strayed() { rig.skeleton.update(); m.updateMatrixWorld(true); const P = mesh.geometry.attributes.position; let worst = 0;
       for (let i = 0; i < n; i += 5) { skinnedWorld(i, v); worst = Math.max(worst, Math.hypot(P.getX(i) - v.x, P.getY(i) - v.y, P.getZ(i) - v.z)); } return worst; },
-    off() { mesh.visible = false; sk.visible = true; },
-    on() { mesh.visible = true; sk.visible = false; } };
+    off() { mesh.visible = false; sk.visible = true; if (!dead) { dead = true; try { drape.removeCloth(cloth); } catch (e) {} } revive = true; },   // taken off: its cloth leaves the simulation
+    on() { revive = true; } };
   m.userData.drape = rec; drapes.push(rec); window.dwDrape = rec; (window.dwDrapes ||= {})[it.slot] = rec;
   // the tee is drawn over the jeans wherever both are, so it always reads as worn on top
   const meshes = drapes.map((d) => d.mesh).sort((a, b) => (a.userData.slot === 'bottom' ? -1 : 1) - (b.userData.slot === 'bottom' ? -1 : 1));
