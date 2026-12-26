@@ -4,7 +4,9 @@ import bpy, sys, numpy as np, math, os
 from collections import defaultdict
 a = sys.argv[sys.argv.index('--') + 1:]; GID, NPZ, TAG = a[0], a[1], a[2]
 W = '/home/user/work'
-bpy.ops.wm.open_mainfile(filepath=f'{W}/hang/{GID}_hung.blend'); sc = bpy.context.scene
+if os.environ.get('NOHANGER') == '1': bpy.ops.wm.read_factory_settings(use_empty=True)
+else: bpy.ops.wm.open_mainfile(filepath=f'{W}/hang/{GID}_hung.blend')
+sc = bpy.context.scene
 for o in list(sc.objects):
     if o.type == 'MESH' and o.name not in ('bar_m', 'hook_m'): bpy.data.objects.remove(o)
 D = np.load(NPZ); V, F, UV = D['V'].astype(np.float64), D['F'], D['UV']
@@ -79,8 +81,9 @@ up = np.array([0, 0, 1.0]); curl = float(os.environ.get('CURL', '0.35'))
 dirs = dirs + curl * up; dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
 cv = []; cf = []; cuv = []
 seglen = np.linalg.norm(np.roll(P, -1, 0) - P, axis=1); s = np.r_[0, np.cumsum(seglen)[:-1]]
+OVL = float(os.environ.get('OVERLAP', '0.004'))
 for k in range(K + 1):
-    cv.append(P + dirs * BAND * k / K)
+    cv.append(P + dirs * (BAND + OVL) * k / K - dirs * OVL + vn[L] * 0.0012 * (1 - k / K))
 cv = np.concatenate(cv)
 for k in range(K):
     for i in range(n):
@@ -90,7 +93,7 @@ for k in range(K):
         u0 = s[i] / 0.04; u1 = (s[i] + seglen[i]) / 0.04
         cuv.append([[u0, k / K], [u1, k / K], [u1, (k + 1) / K], [u0, (k + 1) / K]])
 collar = make_mesh(GID + '_collar', cv, np.array(cf), np.array(cuv))
-collar.data.materials.append(material(GID + '_rib', f'{W}/garments/rib_albedo.jpg', f'{W}/garments/rib_normal.jpg', 0.8, 0.8))
+collar.data.materials.append(material(GID + '_rib', (f'{W}/garments/{GID}_rib_albedo.jpg' if os.path.exists(f'{W}/garments/{GID}_rib_albedo.jpg') else f'{W}/garments/rib_albedo.jpg'), (f'{W}/garments/{GID}_rib_normal.jpg' if os.path.exists(f'{W}/garments/{GID}_rib_normal.jpg') else f'{W}/garments/rib_normal.jpg'), 0.8, 0.8))
 so2 = collar.modifiers.new('thick', 'SOLIDIFY'); so2.thickness = 0.0035; so2.offset = 0.0; so2.use_even_offset = True
 sub2 = collar.modifiers.new('sub', 'SUBSURF'); sub2.levels = 1; sub2.render_levels = 1
 # ---------- turned-up hems inside the cuffs and the bottom hem (gives the edges their folded thickness)
@@ -122,5 +125,5 @@ if hv:
     so3 = hem.modifiers.new('thick', 'SOLIDIFY'); so3.thickness = 0.0015; so3.offset = 0.0
 bar = bpy.data.objects.get('bar_m')
 if bar: bar.scale[0] = float(os.environ.get('BARX', '0.93'))
-bpy.ops.wm.save_as_mainfile(filepath=f'{W}/hang/{GID}_{TAG}.blend')
+bpy.ops.wm.save_as_mainfile(filepath=os.environ.get('OUTBLEND', f'{W}/hang/{GID}_{TAG}.blend'))
 print('saved scene', len(V), 'verts; collar', len(cv))
