@@ -952,6 +952,8 @@ function blankFace() {
     att.needsUpdate = true; reshaped++;
   }
   for (const i of sel) { const q = base.out.get(i); for (const k of members.get(i)) P.setXYZ(k, q[0], q[1], q[2]); }
+  // the body shapes also carry their own lighting normals, which still had the face in them: clear those on the head
+  for (const an of (g.morphAttributes.normal || [])) { for (const i of sel) for (const k of members.get(i)) an.setXYZ(k, 0, 0, 0); an.needsUpdate = true; }
   if (drop.size) { const keep = []; for (let t = 0; t < ix.length; t += 3) if (!drop.has(t)) keep.push(ix[t], ix[t + 1], ix[t + 2]); g.setIndex(keep); }
   P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
   // the renderer keeps body shapes on the GPU per geometry: hand it a fresh geometry so the new head shapes are used
