@@ -890,18 +890,20 @@ function blankFace() {
   const dir = new Map(), rad = new Map();
   const toS = (q) => [(q[0] - c[0]) / sd[0], (q[1] - c[1]) / sd[1], (q[2] - c[2]) / sd[2]];
   for (const [i, q] of pos) { const u = toS(q), r = Math.hypot(...u) || 1e-6; rad.set(i, r); if (selSet.has(i)) dir.set(i, u.map((x) => x / r)); }
-  const r0 = new Map(rad);
-  for (let it = 0; it < 400; it++) { const nr = new Map();
-    for (const i of sel) { const ns = nb.get(i); if (!ns.size) continue; let m = 0; for (const j of ns) m += rad.get(j); m /= ns.size;
-      nr.set(i, rad.get(i) + 0.7 * (m - rad.get(i))); }
-    for (const [i, r] of nr) rad.set(i, r); }
-  for (const i of sel) { const f = Math.min(1, Math.max(0, (w[i] - 0.3) / 0.6)), r = r0.get(i) + (rad.get(i) - r0.get(i)) * f, d = dir.get(i);
+  // fit one smooth closed surface to the head (radius as a low-order function of direction), then put every head point on it
+  const basis = (d) => { const [x, y, z] = d; return [1, x, y, z, x * y, y * z, z * x, x * x - y * y, 3 * y * y - 1, x * (x * x - 3 * z * z), y * (3 * x * x - z * z) , z * (5 * y * y - 1), x * (5 * y * y - 1), x * y * z, y * (5 * y * y - 3), z * (x * x - z * z)]; };
+  const K = 16, solve = (pts) => { const A = Array.from({ length: K }, () => new Float64Array(K + 1));
+    for (const i of pts) { const b = basis(dir.get(i)), r = rad.get(i); for (let a = 0; a < K; a++) { for (let c2 = 0; c2 < K; c2++) A[a][c2] += b[a] * b[c2]; A[a][K] += b[a] * r; } }
+    for (let a = 0; a < K; a++) A[a][a] += 1e-6;
+    for (let a = 0; a < K; a++) { let piv = a; for (let r = a + 1; r < K; r++) if (Math.abs(A[r][a]) > Math.abs(A[piv][a])) piv = r; [A[a], A[piv]] = [A[piv], A[a]];
+      for (let r = 0; r < K; r++) if (r !== a) { const f = A[r][a] / A[a][a]; for (let c2 = a; c2 <= K; c2++) A[r][c2] -= f * A[a][c2]; } }
+    return A.map((row, a) => row[K] / row[a]); };
+  const fitR = (co, d) => basis(d).reduce((acc, b, k) => acc + b * co[k], 0);
+  let outer = core, co = solve(outer);
+  for (let pass = 0; pass < 3; pass++) { outer = core.filter((i) => rad.get(i) > fitR(co, dir.get(i)) - 0.06); co = solve(outer); }
+  for (const i of sel) { const f = Math.min(1, Math.max(0, (w[i] - 0.35) / 0.55)), d = dir.get(i), r = rad.get(i) + (fitR(co, d) - rad.get(i)) * f;
     pos.set(i, [c[0] + d[0] * r * sd[0], c[1] + d[1] * r * sd[1], c[2] + d[2] * r * sd[2]]); }
-  { // a light final pass evens out what is left, such as folds where the ears were
-    for (let it = 0; it < 30; it++) { const nw = new Map();
-      for (const i of sel) { if (w[i] < 0.9) continue; const ns = nb.get(i); if (!ns.size) continue; const m = [0, 0, 0]; for (const j of ns) { const q = pos.get(j); m[0] += q[0]; m[1] += q[1]; m[2] += q[2]; }
-        const p = pos.get(i), f = it % 2 ? -0.53 : 0.5; nw.set(i, [p[0] + f * (m[0] / ns.size - p[0]), p[1] + f * (m[1] / ns.size - p[1]), p[2] + f * (m[2] / ns.size - p[2])]); }
-      for (const [i, v] of nw) pos.set(i, v); } }
+  window.dwFaceFit = outer.length;
   for (let i = 0; i < n; i++) { const q = pos.get(wv[i]); if (w[wv[i]] > 0.05) P.setXYZ(i, q[0], q[1], q[2]); }
   P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
 }
