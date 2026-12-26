@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226h';
+const V = '20261226i';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -224,7 +224,7 @@ async function sheetLoad() {
       saveBody(); saveWidths(); if (morphInfo) { renderSliders(); applyWidths(); }
       sheetMsg(`Loaded from your Google Sheet (saved ${clock(new Date(j.saved_at))}). Changes save automatically.`);
     } else sheetMsg('Connected to your Google Sheet. Changes save automatically.');
-  } catch (e) { sheetMsg('Could not reach your Google Sheet. Settings are kept in this browser for now.'); }
+  } catch (e) { sheetMsg('Could not reach your Google Sheet. If its script still needs your OK in Google, allow it, then reload. Settings are kept in this browser for now.'); }
 }
 async function sheetSave() {
   const url = sheetUrl(); if (!url) return;
@@ -234,7 +234,7 @@ async function sheetSave() {
       body: JSON.stringify({ profile: 'default', widths, body_type: body0.sex, height_in: body0.height_in, weight_lb: body0.weight_lb, est_weight_lb: est.lb, est_waist_in: est.inch }) });
     const j = await r.json(); if (!j.ok) throw new Error(j.error || 'error');
     sheetMsg(`Saved to your Google Sheet at ${clock(new Date())}.`);
-  } catch (e) { sheetMsg('Could not save to your Google Sheet. Settings are kept in this browser for now.'); }
+  } catch (e) { sheetMsg('Could not save to your Google Sheet. If its script still needs your OK in Google, allow it, then reload. Settings are kept in this browser for now.'); }
 }
 function queueSheetSave() { if (!sheetUrl()) return; clearTimeout(sheetTimer); sheetMsg('Saving shortly…'); sheetTimer = setTimeout(sheetSave, 2000); }
 $('sheet-save').addEventListener('click', () => { clearTimeout(sheetTimer); sheetSave(); });
