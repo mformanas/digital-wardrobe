@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226o';
+const V = '20261226p';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -496,7 +496,7 @@ function mountCardViewers() {
   cardViewers.forEach((v) => v.dispose()); cardViewers = [];
   document.querySelectorAll('#grid canvas[data-model]').forEach((cv) => {
     if (io) io.observe(cv); else onScreen.set(cv, true);
-    const v = makeViewer(cv, () => onScreen.get(cv) && document.visibilityState === 'visible' && $('modal').hidden);
+    const v = makeViewer(cv, () => onScreen.get(cv) !== false && $('modal').hidden);
     v.show(cv.dataset.model, 2.15); cardViewers.push(v);
   });
 }
