@@ -5,7 +5,7 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261226k';
+const V = '20261226l';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -14,6 +14,8 @@ const state = { top: null, bottom: null };
 try { Object.assign(state, JSON.parse(localStorage.getItem('dw-outfit') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('dw-outfit', JSON.stringify(state)); } catch (e) {} };
 const img = (id, side) => `assets/catalog/${id}_${side}_${version}.webp`;
+// Catalog shots: the new hanger renders replace the old flat images; items without one are left out of the catalog for now.
+const catImg = (x, side) => (version === 'photo' ? img(x.id, side) : `assets/catalog/${x.id}_${side}_${x.catalog}.webp`);
 
 /* ---------- 3D viewer ---------- */
 const canvas = $('view');
@@ -414,8 +416,8 @@ document.addEventListener('click', (e) => {
   state[p.dataset.slot] = p.dataset.id || null; save(); renderPicks(); wear(p.dataset.slot);
 });
 function renderGrid() {
-  $('grid').innerHTML = data.items.map((x) => `<button class="card" data-card="${esc(x.id)}">
-    <div class="ph"><img class="f" src="${esc(img(x.id, 'front'))}" alt="${esc(x.name)}, front" loading="lazy"><img class="b" src="${esc(img(x.id, 'back'))}" alt="${esc(x.name)}, back" loading="lazy"></div>
+  $('grid').innerHTML = data.items.filter((x) => x.catalog).map((x) => `<button class="card" data-card="${esc(x.id)}">
+    <div class="ph"><img class="f" src="${esc(catImg(x, 'front'))}" alt="${esc(x.name)}, front" loading="lazy"><img class="b" src="${esc(catImg(x, 'back'))}" alt="${esc(x.name)}, back" loading="lazy"></div>
     <div class="meta"><b>${esc(x.name)}</b><small><i class="dot" style="background:${esc(x.swatch)}"></i>${esc(x.color)}</small><small>${esc(x.type)} · ${esc(STATUS[x.status3d])}</small></div></button>`).join('');
 }
 function setVersion(v) {
@@ -428,7 +430,7 @@ let current = null;
 $('grid').addEventListener('click', (e) => {
   const c = e.target.closest('[data-card]'); if (!c) return;
   const x = data.items.find((i) => i.id === c.dataset.card); current = x;
-  $('m-front').src = img(x.id, 'front'); $('m-back').src = img(x.id, 'back');
+  $('m-front').src = catImg(x, 'front'); $('m-back').src = catImg(x, 'back');
   $('m-name').textContent = x.name;
   const rows = [['Type', x.type], ['Colour', x.color], ['Brand', x.brand], ['Material (est.)', x.material], ['Details', x.details], ['3D', STATUS[x.status3d]]];
   $('m-dl').innerHTML = rows.map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');

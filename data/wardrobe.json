@@ -13,7 +13,8 @@
    "swatch": "#725560",
    "slot": "top",
    "status3d": "ready",
-   "model": "assets/models/tee-purple.glb"
+   "model": "assets/models/tee-purple.glb",
+   "catalog": "hanger"
   },
   {
    "id": "tee-black",
