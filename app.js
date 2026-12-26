@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227u';
+const V = '20261227v';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -456,15 +456,28 @@ async function nedoOn(m, it) {
   rig.skeleton.update(); m.updateMatrixWorld(true);
   const start = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(start, i * 3);
   tuckUnderHands(start);
-  // pins: the neckline and the shoulder seams next to it (top 3.5 cm of the tee in the bind pose)
-  const bp = sk.geometry.attributes.position; let top = -1e9; for (let i = 0; i < n; i++) top = Math.max(top, bp.getY(i));
-  const collar = m.userData.skinnedAll.find((q) => q !== sk), cp = collar && collar.geometry.attributes.position;
-  const pins = [];
-  for (let i = 0; i < n; i++) {
-    let near = top - bp.getY(i) < 0.03;
-    if (!near && cp) for (let j = 0; j < cp.count; j += 2) { const dx = bp.getX(i) - cp.getX(j), dy = bp.getY(i) - cp.getY(j), dz = bp.getZ(i) - cp.getZ(j); if (dx * dx + dy * dy + dz * dz < 0.015 * 0.015) { near = true; break; } }
-    if (near) pins.push(i);
-  }
+  // pins: the neckline edge of the tee, where it is sewn to the ribbed collar, and one ring of points next to it.
+  // Everything else hangs free and rests on the shoulders, so there is no hard line where pinned cloth meets free cloth.
+  const bp = sk.geometry.attributes.position, idx = sk.geometry.index;
+  const key = (i) => `${Math.round(bp.getX(i) * 2000)},${Math.round(bp.getY(i) * 2000)},${Math.round(bp.getZ(i) * 2000)}`;
+  const weld = new Int32Array(n), firstOf = new Map();
+  for (let i = 0; i < n; i++) { const k = key(i); if (!firstOf.has(k)) firstOf.set(k, i); weld[i] = firstOf.get(k); }
+  const edgeCount = new Map(), nbr = new Map();
+  const addE = (a, b) => { const k = a < b ? a + '_' + b : b + '_' + a; edgeCount.set(k, (edgeCount.get(k) || 0) + 1);
+    if (!nbr.has(a)) nbr.set(a, new Set()); if (!nbr.has(b)) nbr.set(b, new Set()); nbr.get(a).add(b); nbr.get(b).add(a); };
+  for (let t = 0; t < idx.count; t += 3) { const a = weld[idx.getX(t)], b = weld[idx.getX(t + 1)], c = weld[idx.getX(t + 2)]; addE(a, b); addE(b, c); addE(c, a); }
+  // boundary loops, and the one whose points sit highest is the neckline
+  const badj = new Map();
+  for (const [k, c] of edgeCount) if (c === 1) { const [a, b] = k.split('_').map(Number); (badj.get(a) || badj.set(a, []).get(a)).push(b); (badj.get(b) || badj.set(b, []).get(b)).push(a); }
+  const seen = new Set(); let neck = null, neckY = -1e9;
+  for (const st of badj.keys()) { if (seen.has(st)) continue;
+    const loop = [], q = [st]; seen.add(st);
+    while (q.length) { const a = q.pop(); loop.push(a); for (const b of badj.get(a)) if (!seen.has(b)) { seen.add(b); q.push(b); } }
+    let y = 0; for (const a of loop) y += bp.getY(a); y /= loop.length;
+    if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; } }
+  const pinW = new Set(neck); for (const a of neck) for (const b of nbr.get(a)) pinW.add(b);
+  const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
+  window.dwPins = pins.length;
   updateHandsOff(drape);
   const geo = sk.geometry.clone(); geo.morphAttributes = {}; geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
   geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(rest), 3));
