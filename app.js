@@ -18,7 +18,7 @@ let data, version = 'ironed';
 const state = { top: null, bottom: null };
 // per garment: size (-2..2 sizes), length (cm), stiffness (-2..2), colour (hex or null)
 let gfit = {}; try { gfit = JSON.parse(localStorage.getItem('dw-gfit') || '{}') || {}; } catch (e) {}
-const gset = (id) => (gfit[id] ||= { size: 0, len: 0, stiff: 0, color: null });
+const gset = (id) => (gfit[id] ||= { size: 0, len: 0, stiff: 0, colors: [] });
 const saveGfit = () => { try { localStorage.setItem('dw-gfit', JSON.stringify(gfit)); } catch (e) {} };
 try { Object.assign(state, JSON.parse(localStorage.getItem('dw-outfit') || '{}')); } catch (e) {}
 const save = () => { try { localStorage.setItem('dw-outfit', JSON.stringify(state)); } catch (e) {} };
@@ -895,31 +895,72 @@ async function wear(slot) {
   updateNote(); renderFit(); paintGarment(slot);
 }
 // ---------- size, length, stiffness and colour of each worn garment ----------
-const recolorCache = new Map();
-function recolorTexture(tex, hex) {   // the garment's own texture in a new colour: weave, stripes and seams keep their light and dark
-  const img = tex.image; if (!img || !img.width) return tex;
+// The garment's own colours: a few main colours found in its texture (for the jeans, the denim blue and the pinstripe white).
+// Each can be changed on its own; light and dark within each colour (weave, seams, shading) are kept.
+const palCache = new Map();
+const toLin = (c) => (c / 255) ** 2.2, toHex = (rgb) => '#' + rgb.map((v) => Math.round(255 * Math.min(1, Math.max(0, v)) ** (1 / 2.2)).toString(16).padStart(2, '0')).join('');
+function texPixels(tex) {
+  let base = palCache.get(tex); if (base) return base;
+  const img = tex.image; if (!img || !img.width) return null;
   const W = Math.min(2048, img.width), H = Math.round(img.height * W / img.width);
-  let base = recolorCache.get(tex);
-  if (!base) { const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
-    const d = x.getImageData(0, 0, W, H).data, L = new Float32Array(W * H); let sum = 0;
-    for (let i = 0; i < W * H; i++) { const l = 0.2126 * (d[4 * i] / 255) ** 2.2 + 0.7152 * (d[4 * i + 1] / 255) ** 2.2 + 0.0722 * (d[4 * i + 2] / 255) ** 2.2; L[i] = l; sum += l; }
-    base = { L, mean: sum / (W * H), W, H }; recolorCache.set(tex, base); }
-  const c = document.createElement('canvas'); c.width = base.W; c.height = base.H; const x = c.getContext('2d'); const out = x.createImageData(base.W, base.H), o = out.data;
-  const col = [1, 3, 5].map((k) => (parseInt(hex.slice(k, k + 2), 16) / 255) ** 2.2);
-  for (let i = 0; i < base.W * base.H; i++) { const t = base.L[i] / base.mean;
-    for (let k = 0; k < 3; k++) { let v = t <= 1 ? col[k] * t : col[k] + (1 - col[k]) * Math.min(1, (t - 1) / 2.2); o[4 * i + k] = 255 * Math.min(1, v) ** (1 / 2.2); }
-    o[4 * i + 3] = 255; }
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d', { willReadFrequently: true }); x.drawImage(img, 0, 0, W, H);
+  const d = x.getImageData(0, 0, W, H).data, N = W * H, pix = new Float32Array(N * 3);
+  for (let i = 0; i < N; i++) { pix[3 * i] = toLin(d[4 * i]); pix[3 * i + 1] = toLin(d[4 * i + 1]); pix[3 * i + 2] = toLin(d[4 * i + 2]); }
+  base = { W, H, N, pix }; palCache.set(tex, base); return base;
+}
+function paletteOf(tex) {
+  const b = texPixels(tex); if (!b) return null; if (b.pal) return b.pal;
+  // k-means on a sample, in a space where light and dark of one colour stay close (chroma) but white and blue separate
+  const feat = (r, g, bl) => { const l = 0.2126 * r + 0.7152 * g + 0.0722 * bl + 1e-4; return [r / l, g / l, bl / l, Math.log(l) * 0.35]; };
+  const S = []; const step = Math.max(1, Math.floor(b.N / 30000)); for (let i = 0; i < b.N; i += step) S.push(feat(b.pix[3 * i], b.pix[3 * i + 1], b.pix[3 * i + 2]).concat([i]));
+  S.sort((p, q) => p[3] - q[3]);
+  let k = 4, C = [0.15, 0.4, 0.7, 0.93].map((q) => S[Math.floor(q * (S.length - 1))].slice(0, 4));
+  const asg = new Int32Array(S.length);
+  for (let it = 0; it < 12; it++) {
+    for (let i = 0; i < S.length; i++) { let bi = 0, bd = 1e9; for (let j = 0; j < k; j++) { let dd = 0; for (let t = 0; t < 4; t++) dd += (S[i][t] - C[j][t]) ** 2; if (dd < bd) { bd = dd; bi = j; } } asg[i] = bi; }
+    const sum = C.map(() => [0, 0, 0, 0, 0]); for (let i = 0; i < S.length; i++) { const z = sum[asg[i]]; for (let t = 0; t < 4; t++) z[t] += S[i][t]; z[4]++; }
+    C = sum.map((z, j) => z[4] ? z.slice(0, 4).map((v) => v / z[4]) : C[j]);
+  }
+  // merge colours that ended up alike, drop tiny ones
+  const groups = C.map((c, j) => ({ c, n: 0, rgb: [0, 0, 0], j }));
+  for (let i = 0; i < S.length; i++) { const g = groups[asg[i]], p = S[i][4]; g.n++; for (let t = 0; t < 3; t++) g.rgb[t] += b.pix[3 * p + t]; }
+  for (const g of groups) if (g.n) g.rgb = g.rgb.map((v) => v / g.n);
+  let list = groups.filter((g) => g.n > S.length * 0.04).sort((p, q) => q.n - p.n);
+  const kept = []; for (const g of list) { const near = kept.find((h) => { let dd = 0; for (let t = 0; t < 4; t++) dd += (g.c[t] - h.c[t]) ** 2; return dd < 0.02; }); if (near) near.n += g.n; else kept.push(g); }
+  const pal = kept.slice(0, 4).map((g) => ({ f: g.c, rgb: g.rgb, hex: toHex(g.rgb), L: 0.2126 * g.rgb[0] + 0.7152 * g.rgb[1] + 0.0722 * g.rgb[2] }));
+  b.pal = pal; b.feat = feat; return pal;
+}
+function recolorTexture(tex, pal, colors) {
+  const b = texPixels(tex); if (!b) return tex; const feat = b.feat || paletteOf(tex) && b.feat;
+  const tgt = pal.map((p, j) => colors[j] ? [1, 3, 5].map((k) => toLin(parseInt(colors[j].slice(k, k + 2), 16))) : null);
+  const c = document.createElement('canvas'); c.width = b.W; c.height = b.H; const x = c.getContext('2d'); const out = x.createImageData(b.W, b.H), o = out.data;
+  const w = new Float32Array(pal.length);
+  for (let i = 0; i < b.N; i++) {
+    const r = b.pix[3 * i], g = b.pix[3 * i + 1], bl = b.pix[3 * i + 2], f = feat(r, g, bl), l = 0.2126 * r + 0.7152 * g + 0.0722 * bl;
+    let ws = 0; for (let j = 0; j < pal.length; j++) { let dd = 0; for (let t = 0; t < 4; t++) dd += (f[t] - pal[j].f[t]) ** 2; w[j] = Math.exp(-dd / 0.01); ws += w[j]; }
+    let R = 0, G2 = 0, B = 0; if (ws <= 1e-6) { R = r; G2 = g; B = bl; }   // a colour unlike any of the main ones (a label) stays as it is
+    for (let j = 0; j < pal.length; j++) { const ww = ws > 1e-6 ? w[j] / ws : 0; if (!ww) continue; const tc = tgt[j];
+      if (!tc) { R += ww * r; G2 += ww * g; B += ww * bl; continue; }
+      const t = l / Math.max(pal[j].L, 1e-4), lift = (v) => t <= 1 ? v * t : v + (1 - v) * Math.min(1, (t - 1) / 2.2);
+      R += ww * lift(tc[0]); G2 += ww * lift(tc[1]); B += ww * lift(tc[2]); }
+    o[4 * i] = 255 * Math.min(1, R) ** (1 / 2.2); o[4 * i + 1] = 255 * Math.min(1, G2) ** (1 / 2.2); o[4 * i + 2] = 255 * Math.min(1, B) ** (1 / 2.2); o[4 * i + 3] = 255;
+  }
   x.putImageData(out, 0, 0);
   const t2 = new THREE.CanvasTexture(c); t2.flipY = tex.flipY; t2.colorSpace = tex.colorSpace; t2.wrapS = tex.wrapS; t2.wrapT = tex.wrapT; t2.anisotropy = 8;
   t2.channel = tex.channel; t2.needsUpdate = true; return t2;
 }
+function mainTexture(slot) { const m = worn[slot]; if (!m) return null; const d = m.userData.drape; const mat = d ? d.mesh.material : null;
+  let t = mat && (mat.userData.map0 || mat.map); if (!t) m.traverse((o) => { if (!t && o.isMesh && o.material && (o.material.userData.map0 || o.material.map)) t = o.material.userData.map0 || o.material.map; }); return t; }
 function paintGarment(slot) {
-  const m = worn[slot]; if (!m) return; const it = data.items.find((x) => x.id === state[slot]); if (!it) return; const hex = gset(it.id).color;
+  const m = worn[slot]; if (!m) return; const it = data.items.find((x) => x.id === state[slot]); if (!it) return; const G = gset(it.id);
+  const main = mainTexture(slot); const pal = main && paletteOf(main); if (!pal) return;
+  const colors = G.colors || [], any = colors.some(Boolean);
   const meshes = []; m.traverse((o) => { if (o.isMesh) meshes.push(o); }); const d = m.userData.drape; if (d) meshes.push(d.mesh);
+  const made = new Map();
   for (const o of meshes) { const mat = o.material; if (!mat || !(mat.map || mat.userData.map0)) continue;
-    if (!mat.userData.map0) mat.userData.map0 = mat.map;
-    const t = hex ? recolorTexture(mat.userData.map0, hex) : mat.userData.map0;
-    if (mat.map && mat.map !== mat.userData.map0 && mat.map !== t) mat.map.dispose();
+    if (!mat.userData.map0) mat.userData.map0 = mat.map; const t0 = mat.userData.map0;
+    let t = any ? made.get(t0) : t0; if (!t) { t = recolorTexture(t0, pal, colors); made.set(t0, t); }
+    if (mat.map && mat.map !== t0 && mat.map !== t && !made.has(mat.map)) mat.map.dispose();
     mat.map = t; mat.needsUpdate = true; }
 }
 const FITS = [
@@ -932,21 +973,24 @@ function renderFit() {
   for (const slot of ['top', 'bottom']) { const it = data.items.find((x) => x.id === state[slot]); if (!it || it.cloth !== 'nedo') continue; const G = gset(it.id);
     html += `<div class="gfit" data-id="${it.id}" data-slot="${slot}"><h2>${it.name.replace(/[<>&]/g, '')}</h2>`;
     for (const f of FITS) html += `<div class="sl"><label for="gf-${it.id}-${f.k}">${f.label}</label><input type="range" id="gf-${it.id}-${f.k}" data-k="${f.k}" min="${f.min}" max="${f.max}" step="${f.step}" value="${G[f.k]}"><output>${f.fmt(G[f.k])}</output><button class="rs" data-k="${f.k}" aria-label="Reset ${f.label.toLowerCase()}" title="Reset ${f.label.toLowerCase()}" ${G[f.k] ? '' : 'disabled'}>↺</button></div>`;
-    html += `<div class="sl"><label for="gf-${it.id}-color">Colour</label><input type="color" id="gf-${it.id}-color" data-k="color" value="${G.color || '#808080'}"><output>${G.color ? 'Custom' : 'Original'}</output><button class="rs" data-k="color" aria-label="Back to the original colour" title="Back to the original colour" ${G.color ? '' : 'disabled'}>↺</button></div></div>`; }
+    const tex = mainTexture(slot), pal = tex ? paletteOf(tex) || [] : [], cols = G.colors || [];
+    html += `<div class="sl colours"><label>Colours</label><div class="sw">${pal.map((p, j) => `<input type="color" data-k="colors" data-j="${j}" value="${cols[j] || p.hex}" aria-label="Colour ${j + 1} of ${pal.length}" title="${cols[j] ? 'Changed' : 'Original'} colour">`).join('')}</div><output>${cols.some(Boolean) ? 'Changed' : 'Original'}</output><button class="rs" data-k="colors" aria-label="Back to the original colours" title="Back to the original colours" ${cols.some(Boolean) ? '' : 'disabled'}>↺</button></div></div>`; }
   box.innerHTML = html; box.hidden = !html;
 }
 function fitChanged(el, value) {
   const card = el.closest('.gfit'); const id = card.dataset.id, slot = card.dataset.slot, k = el.dataset.k, G = gset(id);
-  G[k] = k === 'color' ? value : +value; saveGfit();
-  const f = FITS.find((q) => q.k === k), row = el.closest('.sl');
-  row.querySelector('output').textContent = f ? f.fmt(G[k]) : (G.color ? 'Custom' : 'Original'); row.querySelector('.rs').disabled = !G[k];
+  const row = el.closest('.sl'), f = FITS.find((q) => q.k === k);
+  if (k === 'colors') { G.colors ||= []; if (value === null) G.colors = []; else G.colors[+el.dataset.j] = value; const on = G.colors.some(Boolean);
+    row.querySelector('output').textContent = on ? 'Changed' : 'Original'; row.querySelector('.rs').disabled = !on; }
+  else { G[k] = +value; row.querySelector('output').textContent = f.fmt(G[k]); row.querySelector('.rs').disabled = !G[k]; }
+  saveGfit();
   if (k === 'stiff') { const d = worn[slot]?.userData.drape; if (d) d.setStiff(); }
-  if (k === 'color') { clearTimeout(fitChanged.t); fitChanged.t = setTimeout(() => paintGarment(slot), 120); }
+  if (k === 'colors') { clearTimeout(fitChanged.t); fitChanged.t = setTimeout(() => paintGarment(slot), 150); }
   // size and length: the cloth remakes itself for the new shape a moment after the slider stops
 }
 $('garmentfit')?.addEventListener('input', (e) => { if (e.target.dataset.k) fitChanged(e.target, e.target.value); });
 $('garmentfit')?.addEventListener('click', (e) => { const b = e.target.closest('.rs'); if (!b) return; const k = b.dataset.k, row = b.closest('.sl'), inp = row.querySelector('input');
-  if (k === 'color') { fitChanged(inp, null); inp.value = '#808080'; } else { inp.value = 0; fitChanged(inp, 0); } });
+  if (k === 'colors') { fitChanged(b, null); renderFit(); } else { inp.value = 0; fitChanged(inp, 0); } });
 function updateNote() {
   const drafts = ['top', 'bottom'].map((s) => data.items.find((x) => x.id === state[s])).filter((x) => x && x.status3d === 'draft');
   $('fitnote').textContent = drafts.length ? `${drafts.map((d) => d.name).join(', ')}: first draft, the drape is still being fixed.` : '';

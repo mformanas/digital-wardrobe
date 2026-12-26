@@ -105,4 +105,5 @@ dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font
 
 .garmentfit{margin-top:14px;border-top:1px solid var(--line);padding-top:6px}
 .gfit h2{margin-top:14px}
-.gfit input[type=color]{width:100%;height:36px;padding:0;border:1px solid var(--line);border-radius:4px;background:transparent;cursor:pointer}
+.gfit .sw{display:flex;gap:8px;flex-wrap:wrap}
+.gfit input[type=color]{width:44px;height:36px;padding:0;border:1px solid var(--line);border-radius:4px;background:transparent;cursor:pointer}
