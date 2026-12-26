@@ -788,6 +788,9 @@ async function nedoOn(m, it) {
     resnap() { snap = true; },
     item: it, setStiff() { applyStiff(); },
     // a point far from where the fitted garment says it should be means the cloth went wrong: start it again
+    worstPoint() { rig.skeleton.update(); m.updateMatrixWorld(true); const P = mesh.geometry.attributes.position; let worst = 0, wi = -1;
+      for (let i = 0; i < n; i++) { skinnedWorld(i, v); const d = Math.hypot(P.getX(i) - v.x, P.getY(i) - v.y, P.getZ(i) - v.z); if (d > worst) { worst = d; wi = i; } }
+      return { worst, wi, pinned: pins.includes(wi), at: [P.getX(wi), P.getY(wi), P.getZ(wi)], fit: [v.x, v.y, v.z], bind: [bp.getX(wi), bp.getY(wi), bp.getZ(wi)], pins: pins.length }; },
     strayed() { rig.skeleton.update(); m.updateMatrixWorld(true); const P = mesh.geometry.attributes.position; let worst = 0;
       for (let i = 0; i < n; i += 5) { skinnedWorld(i, v); worst = Math.max(worst, Math.hypot(P.getX(i) - v.x, P.getY(i) - v.y, P.getZ(i) - v.z)); } return worst; },
     off() { mesh.visible = false; sk.visible = true; },
