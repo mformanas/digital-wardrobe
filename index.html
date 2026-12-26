@@ -35,6 +35,10 @@
     </div>
     <aside class="panel">
       <h1>Fitting room</h1>
+      <div class="seg modes" role="group" aria-label="Mode">
+        <button id="mode-try" class="on" aria-pressed="true">Try on clothes</button><button id="mode-body" aria-pressed="false">Adjust my body</button>
+      </div>
+      <div id="trypanel">
       <p class="lede">Your clothes, cut out from flat photos, ironed, sewn and draped on a 3D body fitted to your videos, height and weight.</p>
       <h2>Top</h2>
       <div id="tops" class="picks"></div>
@@ -42,6 +46,14 @@
       <div id="bottoms" class="picks"></div>
       <label class="toggle"><input type="checkbox" id="showbody" checked> Show body</label>
       <p class="note" id="fitnote"></p>
+      </div>
+      <div id="bodypanel" hidden>
+        <p class="lede">Make each part wider or narrower to match how you look. The model updates as you drag.</p>
+        <div class="stats" aria-live="polite"><div><small>Height</small><b id="st-h">5'8"</b></div><div><small>Est. weight</small><b id="st-w">170 lb</b></div><div><small>Est. waist</small><b id="st-waist">35 in</b></div></div>
+        <div id="sliders" class="sliders"></div>
+        <button id="body-reset" class="ghost">Reset to my scan</button>
+        <p class="note">Clothes don't follow these sliders yet, so they're hidden here. The weight and waist figures are estimates from the model's volume.</p>
+      </div>
     </aside>
   </div>
 </section>
@@ -64,7 +76,7 @@
     <ol class="steps">
       <li><b>Catalog images.</b> Each flat photo is cut out with an open-source background remover (BiRefNet via rembg), turned upright, and colour-corrected using the white sheet as the reference, so front and back match.</li>
       <li><b>Shop-style flat lay.</b> Each piece is straightened, given a clean symmetric outline, digitally ironed (creases removed, weave, seams, prints and labels kept) and evenly lit on white.</li>
-      <li><b>3D body.</b> The open-source Anny body model (NAVER Labs) is fitted to eight angles from a turnaround video and locked to the stated height and weight.</li>
+      <li><b>3D body.</b> The open-source Anny body model (NAVER Labs) is fitted to sixteen angles from a turnaround video and locked to the stated height and weight. In "Adjust my body" you can widen or narrow each part with sliders.</li>
       <li><b>3D garments.</b> Each piece becomes a front and back sewing pattern at real size, textured with its own photos, then sewn and draped on the body with Blender's cloth simulation.</li>
     </ol>
     <p class="note">Garment sizes come from the labels where readable (jeans 33 x 30, jacket M); the rest are estimates. All five pieces are now in 3D; the hoodie and jacket are drafts still being refined.</p>

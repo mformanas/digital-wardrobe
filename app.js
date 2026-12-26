@@ -59,7 +59,7 @@ async function wear(slot) {
   $('loading').hidden = false; $('loading').textContent = `Loading ${it.name}…`;
   try {
     const m = await load(it.model);
-    if (state[slot] === id) { worn[slot] = m; scene.add(m); }
+    if (state[slot] === id) { worn[slot] = m; m.visible = mode !== 'body'; scene.add(m); }
   } catch (e) { $('loading').textContent = 'Could not load this 3D garment.'; return; }
   $('loading').hidden = true;
   updateNote();
@@ -72,7 +72,66 @@ const VIEWS = { front: [0, 1.05, 3.9], side: [3.9, 1.05, 0], back: [0, 1.05, -3.
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
   camera.position.set(...VIEWS[b.dataset.view]); controls.target.set(0, 0.92, 0); controls.update();
 }));
-$('showbody').addEventListener('change', (e) => { if (body) body.visible = e.target.checked; });
+$('showbody').addEventListener('change', (e) => { if (body) body.visible = e.target.checked && mode !== 'body'; });
+
+
+/* ---------- body sliders ---------- */
+let morphBody = null, morphMesh = null, morphInfo = null, mode = 'try';
+let widths = {};
+try { widths = JSON.parse(localStorage.getItem('dw-widths') || '{}'); } catch (e) {}
+const saveWidths = () => { try { localStorage.setItem('dw-widths', JSON.stringify(widths)); } catch (e) {} };
+function applyWidths() {
+  if (!morphMesh || !morphInfo) return;
+  const dict = morphMesh.morphTargetDictionary, inf = morphMesh.morphTargetInfluences;
+  let kg = morphInfo.base.mass_kg, waist = morphInfo.base.waist_cm;
+  for (const p of morphInfo.parts) {
+    const v = (widths[p.id] || 0) / 100;
+    const w = Math.max(v, 0), n = Math.max(-v, 0);
+    inf[dict[`${p.id}_wider`]] = w; inf[dict[`${p.id}_narrower`]] = n;
+    kg += w * p.wider.mass_kg + n * p.narrower.mass_kg;
+    waist += w * p.wider.waist_cm + n * p.narrower.waist_cm;
+  }
+  $('st-w').textContent = `${Math.round(kg * 2.20462)} lb`;
+  $('st-waist').textContent = `${Math.round(waist / 2.54)} in`;
+}
+function renderSliders() {
+  $('sliders').innerHTML = morphInfo.parts.map((p) => `<div class="sl">
+    <label for="sl-${esc(p.id)}">${esc(p.label)}</label>
+    <input type="range" id="sl-${esc(p.id)}" data-part="${esc(p.id)}" min="-100" max="100" step="1" value="${widths[p.id] || 0}" aria-describedby="out-${esc(p.id)}">
+    <output id="out-${esc(p.id)}">${fmt(widths[p.id] || 0)}</output></div>`).join('');
+}
+const fmt = (v) => (v > 0 ? `+${v}%` : v < 0 ? `${v}%` : '0');
+$('sliders').addEventListener('input', (e) => {
+  const t = e.target.closest('input[data-part]'); if (!t) return;
+  widths[t.dataset.part] = +t.value; $(`out-${t.dataset.part}`).textContent = fmt(+t.value);
+  applyWidths(); saveWidths();
+});
+$('sliders').addEventListener('dblclick', (e) => {
+  const t = e.target.closest('input[data-part]'); if (!t) return;
+  t.value = 0; t.dispatchEvent(new Event('input', { bubbles: true }));
+});
+$('body-reset').addEventListener('click', () => { widths = {}; saveWidths(); renderSliders(); applyWidths(); });
+async function setMode(m) {
+  mode = m; try { localStorage.setItem('dw-mode', m); } catch (e) {}
+  const isBody = m === 'body';
+  $('mode-try').classList.toggle('on', !isBody); $('mode-body').classList.toggle('on', isBody);
+  $('mode-try').setAttribute('aria-pressed', String(!isBody)); $('mode-body').setAttribute('aria-pressed', String(isBody));
+  $('trypanel').hidden = isBody; $('bodypanel').hidden = !isBody;
+  for (const s of ['top', 'bottom']) if (worn[s]) worn[s].visible = !isBody;
+  if (body) body.visible = !isBody && $('showbody').checked;
+  if (isBody && !morphBody) {
+    $('loading').hidden = false; $('loading').textContent = 'Loading adjustable body…';
+    try {
+      [morphBody, morphInfo] = await Promise.all([load(data.bodyMorph), fetch(data.bodyMorphInfo).then((r) => r.json())]);
+      morphBody.traverse((o) => { if (o.isMesh && o.morphTargetDictionary) morphMesh = o; });
+      scene.add(morphBody); renderSliders(); applyWidths();
+      $('loading').hidden = true;
+    } catch (e) { $('loading').textContent = 'Could not load the adjustable body.'; return; }
+  }
+  if (morphBody) morphBody.visible = isBody;
+}
+$('mode-try').addEventListener('click', () => setMode('try'));
+$('mode-body').addEventListener('click', () => setMode('body'));
 
 /* ---------- pickers + catalog ---------- */
 function picks(slot, el) {
@@ -123,7 +182,7 @@ $('m-try').addEventListener('click', () => {
   if (!state.top && !state.bottom) { state.top = 'tee-purple'; state.bottom = 'jeans'; }
   for (const s of ['top', 'bottom']) { const it = data.items.find((x) => x.id === state[s]); if (!it || !it.model) state[s] = null; }
   renderGrid(); renderPicks();
-  try { body = await load(data.body); scene.add(body); $('loading').hidden = true; }
+  try { body = await load(data.body); scene.add(body); $('loading').hidden = true; let saved = null; try { saved = localStorage.getItem('dw-mode'); } catch (e) {} if (saved === 'body') setMode('body'); }
   catch (e) { $('loading').textContent = 'Could not load the 3D body.'; }
   wear('bottom'); wear('top');
 })();

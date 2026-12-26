@@ -1,0 +1,135 @@
+{
+ "base": {
+  "mass_kg": 77.09998321533203,
+  "waist_cm": 89.53700065612793,
+  "height_cm": 172.7
+ },
+ "parts": [
+  {
+   "id": "neck",
+   "label": "Neck",
+   "wider": {
+    "mass_kg": 0.24924468994140625,
+    "waist_cm": 0.0,
+    "max_mm": 8.21955394744873
+   },
+   "narrower": {
+    "mass_kg": -0.13819122314453125,
+    "waist_cm": 0.0,
+    "max_mm": 8.335785865783691
+   }
+  },
+  {
+   "id": "shoulders",
+   "label": "Shoulders",
+   "wider": {
+    "mass_kg": 1.2058868408203125,
+    "waist_cm": 0.0,
+    "max_mm": 18.623647689819336
+   },
+   "narrower": {
+    "mass_kg": -0.7572784423828125,
+    "waist_cm": 0.0,
+    "max_mm": 10.144606590270996
+   }
+  },
+  {
+   "id": "chest",
+   "label": "Chest",
+   "wider": {
+    "mass_kg": 5.189628601074219,
+    "waist_cm": 0.0,
+    "max_mm": 35.694496154785156
+   },
+   "narrower": {
+    "mass_kg": -3.08892822265625,
+    "waist_cm": 0.0,
+    "max_mm": 26.226518630981445
+   }
+  },
+  {
+   "id": "waist",
+   "label": "Waist",
+   "wider": {
+    "mass_kg": 2.950347900390625,
+    "waist_cm": 8.058744668960571,
+    "max_mm": 21.722379684448242
+   },
+   "narrower": {
+    "mass_kg": -2.5522232055664062,
+    "waist_cm": -7.125073671340942,
+    "max_mm": 19.661392211914062
+   }
+  },
+  {
+   "id": "hips",
+   "label": "Hips",
+   "wider": {
+    "mass_kg": 4.055450439453125,
+    "waist_cm": 0.3031313419342041,
+    "max_mm": 27.949668884277344
+   },
+   "narrower": {
+    "mass_kg": -1.8660888671875,
+    "waist_cm": -0.17979741096496582,
+    "max_mm": 13.905929565429688
+   }
+  },
+  {
+   "id": "upperarms",
+   "label": "Upper arms",
+   "wider": {
+    "mass_kg": 1.0687179565429688,
+    "waist_cm": 0.0,
+    "max_mm": 13.577719688415527
+   },
+   "narrower": {
+    "mass_kg": -0.8991165161132812,
+    "waist_cm": 0.0,
+    "max_mm": 13.3578519821167
+   }
+  },
+  {
+   "id": "forearms",
+   "label": "Forearms",
+   "wider": {
+    "mass_kg": 0.577178955078125,
+    "waist_cm": 0.0,
+    "max_mm": 38.86174392700195
+   },
+   "narrower": {
+    "mass_kg": -0.465087890625,
+    "waist_cm": 0.0,
+    "max_mm": 30.810909271240234
+   }
+  },
+  {
+   "id": "thighs",
+   "label": "Thighs",
+   "wider": {
+    "mass_kg": 2.8629913330078125,
+    "waist_cm": 0.0,
+    "max_mm": 17.550132751464844
+   },
+   "narrower": {
+    "mass_kg": -1.6698684692382812,
+    "waist_cm": 0.0,
+    "max_mm": 11.502365112304688
+   }
+  },
+  {
+   "id": "calves",
+   "label": "Calves",
+   "wider": {
+    "mass_kg": 1.330291748046875,
+    "waist_cm": 0.0,
+    "max_mm": 15.944670677185059
+   },
+   "narrower": {
+    "mass_kg": -1.1355056762695312,
+    "waist_cm": 0.0,
+    "max_mm": 15.9524564743042
+   }
+  }
+ ]
+}

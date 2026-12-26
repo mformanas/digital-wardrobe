@@ -1,5 +1,5 @@
 {
- "updated": "2026-12-25",
+ "updated": "2026-12-26",
  "body": "assets/models/body.glb",
  "items": [
   {
@@ -67,5 +67,7 @@
    "status3d": "ready",
    "model": "assets/models/jeans.glb"
   }
- ]
+ ],
+ "bodyMorph": "assets/models/body_v2_morph.glb",
+ "bodyMorphInfo": "data/body_v2_morph.json"
 }

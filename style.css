@@ -63,3 +63,12 @@ button:focus-visible,input:focus-visible,.pick:focus-visible,.card:focus-visible
 dl{margin:0 0 18px;display:grid;grid-template-columns:auto 1fr;gap:6px 14px;font-size:15px}dt{color:var(--mute)}dd{margin:0}
 .close{position:absolute;top:8px;right:8px;width:44px;height:44px;border:0;background:var(--panel);border-radius:50%;font-size:26px;line-height:1}
 .primary{min-height:44px;padding:0 18px;background:var(--acc);color:#fff;border:0;border-radius:4px;font-weight:700}
+
+.modes{margin:14px 0 4px}.modes button{flex:1}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:0 0 14px}
+.stats div{background:var(--stage);border-radius:6px;padding:8px 10px}.stats small{display:block;font-size:12px;color:var(--mute)}.stats b{font-size:18px;font-variant-numeric:tabular-nums}
+.sliders{display:grid;gap:6px}
+.sl{display:grid;grid-template-columns:96px minmax(0,1fr) 52px;align-items:center;gap:10px;min-height:44px}
+.sl label{font-size:14px}.sl output{font-size:13px;color:var(--mute);text-align:right;font-variant-numeric:tabular-nums}
+.sl input{width:100%;accent-color:var(--acc);height:28px}
+.ghost{min-height:44px;margin-top:12px;padding:0 16px;border:1px solid var(--line);background:transparent;border-radius:4px;font-size:14px}
