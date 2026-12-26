@@ -844,10 +844,14 @@ function placeHair() {
     gdir.copy(n).multiplyScalar(st.lift[q]).addScaledVector(radial, 0.35).addScaledVector(down, st.fall[q]);
     gdir.x += st.jx[q]; gdir.z += st.jz[q]; gdir.normalize();
     u.crossVectors(gdir, Math.abs(gdir.y) < 0.9 ? down : radial).normalize(); w.crossVectors(gdir, u);
+    // each strand belongs to a curl: it starts a few mm from the curl's centre and gathers in towards it along the way
+    const sx = st.ox[q], sy = st.oy[q];
+    root.addScaledVector(u, sx).addScaledVector(w, sy);
     const L = st.len[q], R = st.rad[q], turns = st.turns[q], ph = st.ph[q];
     for (let k = 0; k <= HAIR_SEG; k++) {
-      const s = k / HAIR_SEG, e = s * s * (3 - 2 * s), ang = ph + s * turns * 6.2832, rr = R * Math.min(1, s * 3);
-      pts[k].copy(root).addScaledVector(gdir, L * s).addScaledVector(down, L * 0.35 * s * s * st.fall[q]).addScaledVector(n, 0.0015 + 0.004 * e)
+      const s = k / HAIR_SEG, e = s * s * (3 - 2 * s), ang = ph + s * turns * 6.2832, rr = R * Math.min(1, s * 2.2), gather = 1 - 0.75 * Math.min(1, s * 2);
+      pts[k].copy(root).addScaledVector(u, -sx * (1 - gather)).addScaledVector(w, -sy * (1 - gather))
+        .addScaledVector(gdir, L * s).addScaledVector(down, L * 0.45 * s * s * st.fall[q]).addScaledVector(n, 0.0012 + 0.003 * e)
         .addScaledVector(u, Math.cos(ang) * rr).addScaledVector(w, Math.sin(ang) * rr);
     }
     for (let k = 0; k <= HAIR_SEG; k++) {
@@ -880,34 +884,34 @@ function buildHair() {
   const area = faces.map(([i, j, k]) => { const A = morphedPos(g, inf, i, new THREE.Vector3()), B = morphedPos(g, inf, j, new THREE.Vector3()), C = morphedPos(g, inf, k, new THREE.Vector3()); return B.sub(A).cross(C.sub(A)).length() / 2; });
   const cum = []; let tot = 0; for (const x of area) { tot += x; cum.push(tot); }
   let seed = 11; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
-  const S = 14000, st = { count: S }; for (const k of ['face', 'b0', 'b1', 'len', 'rad', 'turns', 'ph', 'lift', 'fall', 'jx', 'jz', 'wid']) st[k] = k === 'face' ? new Uint32Array(S) : new Float32Array(S);
-  for (let q = 0; q < S; q++) {
+  const C = 1300, PER = 12, S = C * PER, st = { count: S };
+  for (const k of ['face', 'b0', 'b1', 'len', 'rad', 'turns', 'ph', 'lift', 'fall', 'jx', 'jz', 'wid', 'ox', 'oy']) st[k] = k === 'face' ? new Uint32Array(S) : new Float32Array(S);
+  for (let c = 0; c < C; c++) {   // one curl: its strands share where they grow, which way they lean and how they turn
     const x = rnd() * tot; let lo = 0, hi = cum.length - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (cum[md] < x) lo = md + 1; else hi = md; }
     let b1 = rnd(), b2 = rnd(); if (b1 + b2 > 1) { b1 = 1 - b1; b2 = 1 - b2; }
     const [i, j, k] = faces[lo], b0 = 1 - b1 - b2, mix = (M) => M.get(i) * b0 + M.get(j) * b1 + M.get(k) * b2;
     const t = mix(tt), top = mix(topM), f = mix(front);
-    st.face[q] = lo; st.b0[q] = b0; st.b1[q] = b1;
-    st.len[q] = (0.018 + 0.03 * top + 0.012 * rnd()) * (0.45 + 0.55 * t);        // short at the hairline and sides, longer on top
-    st.rad[q] = 0.0025 + 0.0035 * rnd();                                       // tight-ish curls
-    st.turns[q] = 1.2 + 1.6 * rnd(); st.ph[q] = rnd() * 6.2832;
-    st.lift[q] = 0.55 + 0.6 * top; st.fall[q] = 0.15 + 0.55 * (1 - top) + (f > 0.8 && t < 0.4 ? 0.4 : 0);
-    st.jx[q] = (rnd() - 0.5) * 0.7; st.jz[q] = (rnd() - 0.5) * 0.7 + 0.15 * top;
-    st.wid[q] = 0.00045 + 0.00035 * rnd();
+    const len = (0.022 + 0.032 * top + 0.012 * rnd()) * (0.4 + 0.6 * t), rad = 0.004 + 0.004 * rnd(), turns = 0.9 + 0.8 * rnd(), ph = rnd() * 6.2832;
+    const lift = 0.35 + 0.55 * top, fall = 0.2 + 0.6 * (1 - top) + (f > 0.8 && t < 0.4 ? 0.35 : 0), jx = (rnd() - 0.5) * 0.6, jz = (rnd() - 0.5) * 0.6 + 0.2 * top;
+    for (let m = 0; m < PER; m++) { const q = c * PER + m, a = rnd() * 6.2832, d = 0.0035 * Math.sqrt(rnd());
+      st.face[q] = lo; st.b0[q] = b0; st.b1[q] = b1; st.ox[q] = Math.cos(a) * d; st.oy[q] = Math.sin(a) * d;
+      st.len[q] = len * (0.85 + 0.3 * rnd()); st.rad[q] = rad * (0.85 + 0.3 * rnd()); st.turns[q] = turns * (0.92 + 0.16 * rnd()); st.ph[q] = ph + (rnd() - 0.5) * 0.5;
+      st.lift[q] = lift; st.fall[q] = fall; st.jx[q] = jx + (rnd() - 0.5) * 0.08; st.jz[q] = jz + (rnd() - 0.5) * 0.08; st.wid[q] = 0.0004 + 0.0003 * rnd(); }
   }
   const VS = (HAIR_SEG + 1) * 2, nv = scalp.length + S * VS, pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = [];
   for (const [i, j, k] of faces) idx.push(sIdx.get(i), sIdx.get(j), sIdx.get(k));
   for (let k = 0; k < scalp.length; k++) col.set([0.35, 0.33, 0.32], k * 3);
   let vo = scalp.length;
   for (let q = 0; q < S; q++) {
-    const sh = 0.75 + 0.45 * rnd();
-    for (let k = 0; k <= HAIR_SEG; k++) { const c = sh * (0.7 + 0.4 * k / HAIR_SEG); col.set([c, c * 0.95, c * 0.9], (vo + 2 * k) * 3); col.set([c, c * 0.95, c * 0.9], (vo + 2 * k + 1) * 3); }
+    const sh = 0.55 + 0.35 * rnd();
+    for (let k = 0; k <= HAIR_SEG; k++) { const c = sh * (0.65 + 0.45 * k / HAIR_SEG); col.set([c, c * 0.95, c * 0.9], (vo + 2 * k) * 3); col.set([c, c * 0.95, c * 0.9], (vo + 2 * k + 1) * 3); }
     for (let k = 0; k < HAIR_SEG; k++) { const a0 = vo + 2 * k; idx.push(a0, a0 + 1, a0 + 3, a0, a0 + 3, a0 + 2); }
     vo += VS;
   }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
   const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4); for (let k = 0; k < nv; k++) { si[k * 4] = headIdx; sw[k * 4] = 1; }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1d1714, roughness: 0.62, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x17120f, roughness: 0.45, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
   hairMesh = new THREE.SkinnedMesh(geo, mat); hairMesh.name = 'hair'; hairMesh.castShadow = true; hairMesh.frustumCulled = false;
   hairMesh.position.copy(morphMesh.position); hairMesh.quaternion.copy(morphMesh.quaternion); hairMesh.scale.copy(morphMesh.scale);
   hairMesh.bind(rig.skeleton, new THREE.Matrix4()); morphMesh.parent.add(hairMesh);
