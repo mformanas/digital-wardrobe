@@ -29,7 +29,8 @@
    "swatch": "#393434",
    "slot": "top",
    "status3d": "ready",
-   "model": "assets/models/tee-black.glb"
+   "model": "assets/models/tee-black.glb",
+   "cloth": "nedo"
   },
   {
    "id": "hoodie",
