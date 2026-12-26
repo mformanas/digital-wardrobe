@@ -731,11 +731,12 @@ async function nedoOn(m, it) {
   const wrapWrite = (cl) => { const write0 = cl.write.bind(cl); cl.write = (positions) => {
     write0(positions);
     const P = mesh.geometry.attributes.position;
-    { const a0 = P.array; let worst = 0;
+    { const a0 = P.array; let worst = 0, over = 0;
       for (let k = 0; k < edgeA.length; k++) { const a = edgeA[k] * 3, b = edgeB[k] * 3, l = Math.hypot(a0[a] - a0[b], a0[a + 1] - a0[b + 1], a0[a + 2] - a0[b + 2]) / edgeL[k];
-        if (!(l < 1e9)) { worst = 1e9; break; } if (l > worst) worst = l; }
-      (window.dwStretchBy ||= {})[it.id] = worst;
-      if (!(worst < 3)) { blowup(); return; } }
+        if (!(l < 1e9)) { worst = 1e9; over = 1e9; break; } if (l > worst) worst = l; if (l > 4) over++; }
+      (window.dwStretchBy ||= {})[it.id] = worst; (window.dwOverBy ||= {})[it.id] = over;
+      // a few edges can look stretched where the rest shape was mended; coming apart means many edges at once, or one hugely
+      if (over > Math.max(4, edgeA.length * 0.01) || worst > 15) { blowup(); return; } }
     for (let k = 0; k < band.length; k++) { const i = band[k], w = bandW[k]; skinnedWorld(i, sv);
       P.setXYZ(i, P.getX(i) + (sv.x - P.getX(i)) * w, P.getY(i) + (sv.y - P.getY(i)) * w, P.getZ(i) + (sv.z - P.getZ(i)) * w); }
     if (it.slot === 'bottom') {   // where the tee hangs over the jeans, draw the jeans' top a little in, so the tee always covers it
