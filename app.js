@@ -5,10 +5,12 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { WebGPURenderer, PMREMGenerator as GPUPMREMGenerator, MeshStandardNodeMaterial } from 'three/webgpu';
 // three-simplecloth by bandinopla (MIT, see vendor/three-simplecloth.LICENSE): cloth on skinned meshes, on the GPU
 import { SimpleCloth } from './vendor/three-simplecloth.js';
+// three-drape by Serdar Öztürk (Apache-2.0, see vendor/three-drape.LICENSE and NOTICE): the NeDO cloth solver on WebGPU
+import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227k';
+const V = '20261227l';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -59,8 +61,9 @@ const ro = new ResizeObserver(resize); ro.observe(canvas);
 let lastT = performance.now();
 const sims = [];   // live cloth on worn garments
 const cloths = [];   // garments simulated with three-simplecloth
+const drapes = [];   // garments simulated with NeDO (three-drape)
 window.dwSims = sims;
-renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) || 0; lastT = t; stepRigs(dt); for (const q of sims) q.step(dt); for (const c of cloths) c.cloth.update(dt); controls.update(); renderer.render(scene, camera); });
+renderer.setAnimationLoop((t) => { const dt = Math.min((t - lastT) / 1000, 0.1) || 0; lastT = t; stepRigs(dt); for (const q of sims) q.step(dt); for (const c of cloths) c.cloth.update(dt); for (const d of drapes) d.step(dt); controls.update(); renderer.render(scene, camera); });
 
 /* ---------- poses ---------- */
 // Each body has a rig: bind frames from the scan pose, one local rotation per bone for each pose,
@@ -337,6 +340,56 @@ async function attachSim(root, it, v1root) {
 }
 
 
+
+/* ---------- NeDO cloth (three-drape) on a worn garment ---------- */
+// The tee is a NeDO cloth: its rest shape is the drape made with the arms down, it starts where the skinned tee is,
+// its neckline and the shoulder seams next to it ride on the body, and the rest hangs and moves on its own.
+// The adjustable body (posed, with its sliders) is the surface NeDO keeps it outside of; the hands get extra room.
+let drapeEngine = null;
+async function nedoOn(m, it) {
+  if (m.userData.drape) { const d = m.userData.drape; if (!drapes.includes(d)) { d.on(); drapes.push(d); } return; }
+  if (!drapeEngine) drapeEngine = Drape.create({ weights: new URL('vendor/nedo-48.bin', location.href),
+    params: { dt: 1 / 180, iterations: 5, damping: 0.9, velocitySmoothing: 0.045, selfContact: false, contactRadius: 0.004 } }).then(async (drape) => {
+    // the body: every vertex of the posed, adjusted body; hands and fingers get extra margin so they act as mittens
+    const g = morphMesh.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, nb = g.attributes.position.count;
+    const rig = rigs[data.rigMorph].value, handBone = rig.r.bones.map((b) => /wrist|finger|metacarpal/.test(b));
+    const hand = new Float32Array(nb);
+    for (let i = 0; i < nb; i++) { let w = 0; for (let k = 0; k < 4; k++) if (handBone[si.getComponent(i, k)]) w += sw.getComponent(i, k); hand[i] = w > 0.5 ? 0.012 : 0; }
+    const body = drape.addMesh(morphMesh, { margin: 0.006 }); body.vertexMargin = hand;
+    return drape;
+  });
+  const drape = await drapeEngine;
+  const sk = m.userData.skinnedAll.find((q) => q.name === it.id) || m.userData.skinnedAll[0];
+  const rest = new Float32Array(await fetch(bust(it.model.replace(/\.glb$/, '.rest.bin'))).then((r) => r.arrayBuffer()));
+  const n = sk.geometry.attributes.position.count; if (rest.length !== n * 3) throw new Error('rest size');
+  // where the skinned tee is now (pose and sliders applied), in world space
+  const rig = rigs[data.rigMorph].value, v = new THREE.Vector3();
+  const skinnedWorld = (i, out) => { sk.getVertexPosition(i, out); return sk.localToWorld(out); };
+  rig.skeleton.update(); m.updateMatrixWorld(true);
+  const start = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(start, i * 3);
+  // pins: the neckline and the shoulder seams next to it (top 3.5 cm of the tee in the bind pose)
+  const bp = sk.geometry.attributes.position; let top = -1e9; for (let i = 0; i < n; i++) top = Math.max(top, bp.getY(i));
+  const pins = []; for (let i = 0; i < n; i++) if (top - bp.getY(i) < 0.035) pins.push(i);
+  const geo = sk.geometry.clone(); geo.morphAttributes = {}; geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
+  geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(rest), 3));
+  const mesh = new THREE.Mesh(geo, sk.material); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = it.id + '-cloth';
+  scene.add(mesh); mesh.updateMatrixWorld(true);
+  const cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006,
+    material: { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 } });
+  sk.visible = false;
+  let busy = false;
+  const rec = { root: m, mesh, cloth,
+    step(dt) {
+      if (busy) return;
+      rig.skeleton.update(); m.updateMatrixWorld(true);
+      for (const i of pins) cloth.setPinPosition(i, skinnedWorld(i, v));
+      busy = true; Promise.resolve(drape.step(Math.min(dt, 1 / 30))).finally(() => { busy = false; });
+    },
+    off() { mesh.visible = false; sk.visible = true; },
+    on() { mesh.visible = true; sk.visible = false; } };
+  m.userData.drape = rec; drapes.push(rec); window.dwDrape = rec;
+}
+
 /* ---------- three-simplecloth on a worn garment ---------- */
 // The tee becomes cloth with the library: its shoulders and collar follow the body (white in the mask), the cloth frees up
 // towards the hem (red), and spheres stuck to the bones (torso, arms, hands) push it out.
@@ -406,6 +459,7 @@ async function wear(slot) {
   const id = state[slot];
   if (worn[slot]) { const k = sims.findIndex((q) => q.root === worn[slot]); if (k >= 0) sims.splice(k, 1);
     const kc = cloths.findIndex((q) => q.root === worn[slot]); if (kc >= 0) { scene.remove(cloths[kc].colliders); cloths.splice(kc, 1); }
+    const kd = drapes.findIndex((q) => q.root === worn[slot]); if (kd >= 0) { drapes[kd].off(); drapes.splice(kd, 1); }
     scene.remove(worn[slot]); worn[slot] = null; }
   const it = data.items.find((x) => x.id === id);
   if (!it || !it.model) return;
@@ -420,6 +474,7 @@ async function wear(slot) {
       if (it.sim && !m.userData.sim && !m.userData.skinned) { try { await attachSim(m, it, v1); live = true; } catch (e) { console.warn('live cloth', e); } }
       if (!live && !m.userData.sim) await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rigMorph, { fitUrl: it.model.replace(/\.glb$/, '.fit.bin'), v1 });
       if (it.cloth === 'simplecloth') { await rendererReady; try { await clothOn(m, it); } catch (e) { console.warn('simplecloth', e); } }
+      if (it.cloth === 'nedo') { await rendererReady; try { await nedoOn(m, it); } catch (e) { console.warn('nedo', e); window.dwErr = String(e && e.stack || e); } }
       fitted = true;
     } catch (e) { console.warn('garment fit', e); }
     if (!fitted && !m.userData.skinned) { try { await skinModel(m, it.model.replace(/\.glb$/, '.skin.bin'), data.rig); } catch (e) {} }
