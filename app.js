@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261228k';
+const V = '20261228l';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -32,10 +32,10 @@ renderer.shadowMap.enabled = true;
 const scene = new THREE.Scene();
 const rendererReady = renderer.init().then(() => { scene.environment = new GPUPMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture; });
 const camera = new THREE.PerspectiveCamera(30, 1, 0.05, 50);
-camera.position.set(2.76, 1.05, 2.76);   // 45 degrees to the side by default
+camera.position.set(3.15, 1.15, 3.15);   // 45 degrees to the side by default
 const controls = new OrbitControls(camera, canvas);
 window.dwView = { camera, get controls() { return controls; } };
-controls.target.set(0, 0.92, 0); controls.enableDamping = true; controls.minDistance = 1.2; controls.maxDistance = 7;
+controls.target.set(0, 0.84, 0); controls.enableDamping = true; controls.minDistance = 1.2; controls.maxDistance = 7;
 controls.maxPolarAngle = Math.PI * 0.95; controls.update();
 const key = new THREE.DirectionalLight(0xffffff, 1.6); key.position.set(-1.4, 4, 2.2); key.castShadow = true;
 // the shadow camera covers the whole platform and everything standing on it, so no shadow is cut off
@@ -44,7 +44,7 @@ key.shadow.bias = -0.0004; key.shadow.normalBias = 0.02; key.shadow.camera.updat
 scene.add(key, new THREE.HemisphereLight(0xffffff, 0x8a8170, 0.6));
 // a round platform the body stands on; its top is the floor level (y = 0)
 const PLAT_R = 0.62, PLAT_H = 0.05;
-const platform = new THREE.Mesh(new THREE.CylinderGeometry(PLAT_R, PLAT_R + 0.015, PLAT_H, 96), new THREE.MeshStandardMaterial({ color: 0xe9e6e1, roughness: 0.85 }));
+const platform = new THREE.Mesh(new THREE.CylinderGeometry(PLAT_R, PLAT_R + 0.015, PLAT_H, 96), new THREE.MeshStandardMaterial({ color: 0xd8d3cb, roughness: 0.8 }));
 platform.position.y = -PLAT_H / 2; platform.receiveShadow = true; platform.castShadow = true; scene.add(platform);
 const floor = new THREE.Mesh(new THREE.CircleGeometry(2.4, 96), new THREE.ShadowMaterial({ opacity: 0.16 }));
 floor.rotation.x = -Math.PI / 2; floor.position.y = -PLAT_H; floor.receiveShadow = true; scene.add(floor);
@@ -796,9 +796,9 @@ function updateNote() {
   const drafts = ['top', 'bottom'].map((s) => data.items.find((x) => x.id === state[s])).filter((x) => x && x.status3d === 'draft');
   $('fitnote').textContent = drafts.length ? `${drafts.map((d) => d.name).join(', ')}: first draft, the drape is still being fixed.` : '';
 }
-const VIEWS = { front: [0, 1.05, 3.9], side: [3.9, 1.05, 0], back: [0, 1.05, -3.9] };
+const VIEWS = { front: [0, 1.15, 4.45], side: [4.45, 1.15, 0], back: [0, 1.15, -4.45] };
 document.querySelectorAll('[data-view]').forEach((b) => b.addEventListener('click', () => {
-  camera.position.set(...VIEWS[b.dataset.view]); controls.target.set(0, 0.92, 0); controls.update();
+  camera.position.set(...VIEWS[b.dataset.view]); controls.target.set(0, 0.84, 0); controls.update();
 }));
 $('showbody').addEventListener('change', () => showBodies());
 
