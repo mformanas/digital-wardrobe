@@ -600,8 +600,12 @@ async function nedoOn(m, it) {
     const loop = [], q = [st]; seen.add(st);
     while (q.length) { const a = q.pop(); loop.push(a); for (const b of badj.get(a)) if (!seen.has(b)) { seen.add(b); q.push(b); } }
     let y = 0; for (const a of loop) y += bp.getY(a); y /= loop.length;
-    if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; } }
+    if (loop.length > 8 && y > neckY) { neckY = y; neck = loop; }
+    if (loop.length > 8) (window._loops ||= []).push([y, loop]); }
   const pinW = new Set(neck); for (const a of neck) for (const b of nbr.get(a)) pinW.add(b);
+  // jeans: the hems ride on the feet. Left free, a foot coming down traps the hem against the floor and the cloth blows up mid-walk
+  if (it.slot === 'bottom') for (const [y, loop] of window._loops) if (y < neckY - 0.5) for (const a of loop) pinW.add(a);
+  window._loops = [];
   const pins = []; for (let i = 0; i < n; i++) if (pinW.has(weld[i])) pins.push(i);
   window.dwPins = pins.length;
   { // smooth the neck weights of the collar band and the tee near the neckline
@@ -766,7 +770,7 @@ function stepDrapes(dt) {
   drapeBusy = true; const t0 = performance.now();
   drapeEngine.then((drape) => drape.step(Math.min(dt, 1 / 30))).finally(() => { drapeBusy = false;
     // if a cloth ever flies apart (it can on the first step after a big pose change), start it again from the body
-    if (++strayCount % 15 === 0) for (const d of drapes) { if (!d.mesh.visible) continue; const far = d.strayed(); window.dwStray = far;
+    if (++strayCount % 5 === 0) for (const d of drapes) { if (!d.mesh.visible) continue; const far = d.strayed(); window.dwStray = far;
       if (!(far < 0.18)) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
 }
 
