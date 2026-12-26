@@ -9,6 +9,17 @@ AREA = float(os.environ.get('AREA', '1.0'))  # max triangle area, cm^2
 P = json.load(open(f'{W}/garments/{GID}_pattern.json'))
 V2 = np.array(P['v2']); nb = P['nb']; tags = list(P['tags'])
 B = V2[:nb].copy()
+# --- the whole slanted sleeve end is the opening (the pattern tagged only its lower corner, which sewed most sleeve ends shut)
+if os.environ.get('RETAG', '1') == '1' and P['cfg'].get('kind') == 'top':
+    for side in (-1, 1):
+        sl = [i for i in range(nb) if side * B[i, 0] > 30 and B[i, 1] < 34]
+        o = max((i for i in sl if B[i, 1] < 24), key=lambda i: side * B[i, 0])          # outer sleeve corner
+        c = max((i for i in sl if tags[i] == 'cuff'), key=lambda i: B[i, 1])            # lower corner of the sleeve end
+        run1 = [(o + k) % nb for k in range((c - o) % nb + 1)]; run2 = [(c + k) % nb for k in range((o - c) % nb + 1)]
+        run = run1 if len(run1) < len(run2) else run2
+        for i in sl:
+            if tags[i] == 'cuff': tags[i] = ''
+        for i in run: tags[i] = 'cuff'
 # --- shape fixes for a real tee: round underarms, cut a real front neck scoop, keep the back neck shallow
 def smooth_run(B, i0, i1, it=60):
     for _ in range(it):
@@ -33,6 +44,14 @@ newneck = np.c_[nx, neck_y(nx, FRONT_D)]
 B = np.r_[B[:i0 + 1], newneck, B[i1:]]
 tags = tags[:i0 + 1] + ['neck'] * NN + tags[i1:]
 nb = len(B)
+if os.environ.get('RESAMPLE', '1') == '1':   # even ~1 cm spacing on the outline, so cuffs and hems get small triangles too
+    MAXL = float(os.environ.get('MAXL', '1.1')); nB, nT = [], []
+    for i in range(nb):
+        a, b = B[i], B[(i + 1) % nb]; k = max(1, int(np.ceil(np.linalg.norm(b - a) / MAXL)))
+        ta, tb = tags[i], tags[(i + 1) % nb]
+        for j in range(k):
+            nB.append(a + (b - a) * j / k); nT.append(ta if j == 0 else (ta if ta == tb else ''))
+    B = np.array(nB); tags = nT; nb = len(B)
 seg = np.array([(i, (i + 1) % nb) for i in range(nb)])
 sewn_seg = np.array([2 if (tags[a] != '' and tags[b] != '') else 1 for a, b in seg])
 t = tr.triangulate(dict(vertices=B, segments=seg, segment_markers=sewn_seg), f'pq30a{AREA}')

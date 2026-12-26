@@ -10,24 +10,26 @@ sc = bpy.context.scene
 for o in list(sc.objects):
     if o.type == 'MESH' and o.name not in ('bar_m', 'hook_m'): bpy.data.objects.remove(o)
 D = np.load(NPZ); V, F, UV = D['V'].astype(np.float64), D['F'], D['UV']
-# ---------- boundary loops
-ecount = defaultdict(int)
+# ---------- boundary loops (from directed boundary edges, so each rim vertex has one successor)
+dset = set()
 for f in F:
-    for i in range(3): ecount[tuple(sorted((f[i], f[(i + 1) % 3])))] += 1
-bed = [e for e, c in ecount.items() if c == 1]
-adj = defaultdict(list)
-for x, y in bed: adj[x].append(y); adj[y].append(x)
+    for i in range(3): dset.add((int(f[i]), int(f[(i + 1) % 3])))
+nxt = defaultdict(list)
+for x_, y_ in dset:
+    if (y_, x_) not in dset: nxt[x_].append(y_)
+bed = [(x_, y_) for x_ in nxt for y_ in nxt[x_]]
 seen = set(); loops = []
-for s in adj:
-    if s in seen: continue
-    loop = [s]; seen.add(s); prev = None; cur = s
+for s0 in list(nxt):
+    if s0 in seen: continue
+    loop = [s0]; seen.add(s0); cur = s0
     while True:
-        nx = [n for n in adj[cur] if n != prev and n not in seen]
-        if not nx: break
-        prev, cur = cur, nx[0]; loop.append(cur); seen.add(cur)
-    loops.append(loop)
+        cand = [y_ for y_ in nxt[cur] if y_ not in seen]
+        if not cand: break
+        cur = cand[0]; loop.append(cur); seen.add(cur)
+    if len(loop) > 2: loops.append(loop)
 loops.sort(key=lambda L: -np.mean(V[L, 2]))
 neck = loops[0]
+
 print('loops', [(len(L), round(float(np.mean(V[L, 2])), 3)) for L in loops])
 bset = set(v for L in loops for v in L)
 nbr = defaultdict(set)
@@ -64,11 +66,13 @@ ring1 = set(n for v in bset for n in nbr[v]) | bset
 vg = tee.vertex_groups.new(name='inner')
 vg.add([i for i in range(len(V)) if i not in ring1], 1.0, 'REPLACE')
 sm = tee.modifiers.new('smooth', 'SMOOTH'); sm.factor = 0.5; sm.iterations = int(os.environ.get('SMOOTH', '5')); sm.vertex_group = 'inner'
-so = tee.modifiers.new('thick', 'SOLIDIFY'); so.thickness = 0.0018; so.offset = 1.0; so.use_even_offset = True
+if os.environ.get('TEE_SOLID', '1') == '1':
+    so = tee.modifiers.new('thick', 'SOLIDIFY'); so.thickness = 0.0018; so.offset = 1.0; so.use_even_offset = False
 sub = tee.modifiers.new('sub', 'SUBSURF'); sub.levels = 1; sub.render_levels = 1
 # ---------- collar band: continues the fabric past the neck edge by BAND cm, curling up a little
 BAND = float(os.environ.get('COLLAR_CM', '2.2')) / 100; K = 5
-L = neck; P = V[L]; n = len(L)
+L = neck; P = V[L].copy(); n = len(L)
+for _ in range(int(os.environ.get('RIMSM', '4'))): P = 0.5 * P + 0.25 * (np.roll(P, 1, 0) + np.roll(P, -1, 0))
 dirs = []
 for i, v in enumerate(L):
     inner = [q for q in nbr[v] if q not in bset]
@@ -76,7 +80,7 @@ for i, v in enumerate(L):
     d = V[v] - q; d -= vn[v] * (d @ vn[v]); d /= max(np.linalg.norm(d), 1e-9)
     dirs.append(d)
 dirs = np.array(dirs)
-for _ in range(6): dirs = 0.5 * dirs + 0.25 * (np.roll(dirs, 1, 0) + np.roll(dirs, -1, 0))
+for _ in range(int(os.environ.get('DIRSM', '30'))): dirs = 0.5 * dirs + 0.25 * (np.roll(dirs, 1, 0) + np.roll(dirs, -1, 0))
 up = np.array([0, 0, 1.0]); curl = float(os.environ.get('CURL', '0.35'))
 dirs = dirs + curl * up; dirs /= np.linalg.norm(dirs, axis=1, keepdims=True)
 cv = []; cf = []; cuv = []
