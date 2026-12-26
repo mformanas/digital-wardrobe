@@ -667,7 +667,8 @@ async function nedoOn(m, it) {
   scene.add(mesh); mesh.updateMatrixWorld(true);
   const fabric = it.slot === 'bottom' ? { density: 0.36, stretchStiffness: 22, areaStiffness: 34, bendStiffness: 5e-3, friction: 0.65 }   // denim: heavier and stiffer
     : { density: 0.2, stretchStiffness: 10, areaStiffness: 20, bendStiffness: 1e-3, friction: 0.5 };   // cotton jersey
-  const cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006, material: fabric });
+  let cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: start }, contactRadius: 0.006, material: fabric });
+  let shapeKey = '';   // which body shape the cloth's rest shape was made for
   mesh.userData.slot = it.slot;
   mesh.material = mesh.material.clone();
   if (it.slot === 'bottom') { if (mesh.material.normalScale) mesh.material.normalScale.set(0.12, 0.12); mesh.material.roughness = 0.92; }
@@ -677,8 +678,8 @@ async function nedoOn(m, it) {
   const band = [], bandW = [];
   for (let i = 0; i < n; i++) { let d = 1e9; for (let j = 0; j < neck.length; j++) { const a = neck[j]; d = Math.min(d, (bp.getX(i) - bp.getX(a)) ** 2 + (bp.getY(i) - bp.getY(a)) ** 2 + (bp.getZ(i) - bp.getZ(a)) ** 2); }
     d = Math.sqrt(d); if (d < 0.015) { const t = 1 - d / 0.015; band.push(i); bandW.push(t * t * (3 - 2 * t)); } }
-  const write0 = cloth.write.bind(cloth), sv = new THREE.Vector3();
-  cloth.write = (positions) => {
+  const sv = new THREE.Vector3();
+  const wrapWrite = (cl) => { const write0 = cl.write.bind(cl); cl.write = (positions) => {
     write0(positions);
     const P = mesh.geometry.attributes.position;
     for (let k = 0; k < band.length; k++) { const i = band[k], w = bandW[k]; skinnedWorld(i, sv);
@@ -694,13 +695,40 @@ async function nedoOn(m, it) {
       }
     }
     P.needsUpdate = true; mesh.geometry.computeVertexNormals();
-  };
+  }; };
+  wrapWrite(cloth);
   window.dwBand = band.length;
+  // When the body's shape changes (female, height, weight, part sliders), the cloth is made again for the new body:
+  // its rest shape becomes the garment's own rest shape moved by the same amount the fitted garment moved.
+  const inf = sk.morphTargetInfluences;
+  const keyNow = () => (inf ? Array.from(inf).map((x) => x.toFixed(3)).join(',') : '');
+  shapeKey = keyNow();
+  async function rebuildForBody() {
+    rig.skeleton.update(); m.updateMatrixWorld(true);
+    const A = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(A, i * 3);
+    const saved = inf ? Array.from(inf) : null; if (inf) for (let k = 1; k < inf.length; k++) inf[k] = 0;
+    const Bs = new Float32Array(n * 3); for (let i = 0; i < n; i++) skinnedWorld(i, v).toArray(Bs, i * 3);
+    if (saved) for (let k = 0; k < inf.length; k++) inf[k] = saved[k];
+    const R = new Float32Array(n * 3); for (let k = 0; k < n * 3; k++) R[k] = rest[k] + (A[k] - Bs[k]);
+    drape.removeCloth(cloth);
+    mesh.geometry.attributes.position.array.set(R); mesh.geometry.attributes.position.needsUpdate = true; mesh.updateMatrixWorld(true);
+    const st = Float32Array.from(A); if (it.slot === 'top') tuckUnderHands(st);
+    cloth = await drape.addCloth(mesh, { pin: pins, start: { positions: st }, contactRadius: 0.006, material: fabric });
+    wrapWrite(cloth); rec.cloth = cloth; drape.placeColliders(); shapeKey = keyNow(); window.dwRebuilds = (window.dwRebuilds || 0) + 1;
+  }
+  let rebuilding = false, changedAt = 0;
   sk.visible = false;
   let snap = false;
   const rec = { root: m, mesh, cloth, get busy() { return drapeBusy; },
     step(dt) {
-      if (drapeBusy) return false;
+      if (drapeBusy || rebuilding) return false;
+      if (keyNow() !== shapeKey) {   // body shape changed: show the fitted garment while it settles, then remake the cloth
+        if (!changedAt) { changedAt = performance.now(); mesh.visible = false; sk.visible = true; }
+        if (performance.now() - changedAt < 350) return false;
+        changedAt = 0; rebuilding = true; rebuildForBody().catch((e) => { window.dwErr = 'rebuild ' + e; }).finally(() => { rebuilding = false; snap = true; });
+        return false;
+      }
+      changedAt = 0;
       // while the body moves to a new pose, show the skinned tee; once it stands still, start the cloth from there,
       // so hands that come to rest on the tee press it in rather than dragging it along on the way
       if (rig.t < 1) { if (!snap) { snap = true; mesh.visible = false; sk.visible = true; } return false; }
@@ -719,6 +747,9 @@ async function nedoOn(m, it) {
       return true;   // ready: the shared step below moves every garment's cloth at once
     },
     resnap() { snap = true; },
+    // a point far from where the fitted garment says it should be means the cloth went wrong: start it again
+    strayed() { rig.skeleton.update(); m.updateMatrixWorld(true); const P = mesh.geometry.attributes.position; let worst = 0;
+      for (let i = 0; i < n; i += 5) { skinnedWorld(i, v); worst = Math.max(worst, Math.hypot(P.getX(i) - v.x, P.getY(i) - v.y, P.getZ(i) - v.z)); } return worst; },
     off() { mesh.visible = false; sk.visible = true; },
     on() { mesh.visible = true; sk.visible = false; } };
   m.userData.drape = rec; drapes.push(rec); window.dwDrape = rec; (window.dwDrapes ||= {})[it.slot] = rec;
@@ -726,6 +757,7 @@ async function nedoOn(m, it) {
   const meshes = drapes.map((d) => d.mesh).sort((a, b) => (a.userData.slot === 'bottom' ? -1 : 1) - (b.userData.slot === 'bottom' ? -1 : 1));
   if (meshes.length > 1) layerGarments(meshes);
 }
+let strayCount = 0;
 function stepDrapes(dt) {
   if (!drapes.length || drapeBusy || !drapeEngine) return;
   let ready = true; for (const d of drapes) if (!d.step(dt)) ready = false;
@@ -733,7 +765,8 @@ function stepDrapes(dt) {
   drapeBusy = true; const t0 = performance.now();
   drapeEngine.then((drape) => drape.step(Math.min(dt, 1 / 30))).finally(() => { drapeBusy = false;
     // if a cloth ever flies apart (it can on the first step after a big pose change), start it again from the body
-    for (const d of drapes) { const b = d.mesh.geometry.boundingSphere; if (b && (b.radius > 1.6 || !isFinite(b.radius))) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
+    if (++strayCount % 15 === 0) for (const d of drapes) { if (!d.mesh.visible) continue; const far = d.strayed(); window.dwStray = far;
+      if (!(far < 0.18)) { d.resnap(); window.dwResnaps = (window.dwResnaps || 0) + 1; } } const ms = performance.now() - t0; window.dwStepMs = window.dwStepMs ? window.dwStepMs * 0.9 + ms * 0.1 : ms; });
 }
 
 /* ---------- three-simplecloth on a worn garment ---------- */
