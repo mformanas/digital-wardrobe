@@ -873,46 +873,59 @@ function blankFace() {
   morphBody.traverse((o) => { if (o.isMesh && o !== morphMesh && o.name !== 'hair') o.visible = false; });   // eyes, teeth and the like
   const g = morphMesh.geometry, P = g.attributes.position, SI = g.attributes.skinIndex, SW = g.attributes.skinWeight, n = P.count;
   const w = new Float32Array(n); for (let i = 0; i < n; i++) { let x = 0; for (let k = 0; k < 4; k++) if (headBones.has(SI.getComponent(i, k))) x += SW.getComponent(i, k); w[i] = x; }
-  // weld seams so the smoothing treats split vertices as one
   const key = (i) => `${Math.round(P.getX(i) * 1e5)},${Math.round(P.getY(i) * 1e5)},${Math.round(P.getZ(i) * 1e5)}`, id = new Map(), wv = new Int32Array(n);
   for (let i = 0; i < n; i++) { const k = key(i); if (!id.has(k)) id.set(k, i); wv[i] = id.get(k); }
   const sel = []; for (let i = 0; i < n; i++) if (wv[i] === i && w[i] > 0.05) sel.push(i);
-  const selSet = new Set(sel), nb = new Map(sel.map((i) => [i, new Set()]));
-  const ix = g.index.array;
-  for (let t = 0; t < ix.length; t += 3) for (let c = 0; c < 3; c++) { const a = wv[ix[t + c]], b = wv[ix[t + (c + 1) % 3]]; if (selSet.has(a)) nb.get(a).add(b); if (selSet.has(b)) nb.get(b).add(a); }
-  const pos = new Map(); for (let i = 0; i < n; i++) if (wv[i] === i) pos.set(i, [P.getX(i), P.getY(i), P.getZ(i)]);
-  // A mannequin head built from the head's own measurements: a rounded skull blended into a tapered jaw and chin,
-  // the way a display mannequin's head is shaped, with a smooth face (no eyes, nose, mouth or ears).
-  const core = sel.filter((i) => w[i] > 0.95).map((i) => pos.get(i));
-  const ext = (pts, k) => { let lo = 1e9, hi = -1e9; for (const q of pts) { lo = Math.min(lo, q[k]); hi = Math.max(hi, q[k]); } return [lo, hi]; };
-  const [ymin, ymax] = ext(core, 1), H = ymax - ymin;
-  const band = (a, b) => core.filter((q) => q[1] > ymin + a * H && q[1] < ymin + b * H);
-  const [xl, xr] = ext(band(0.62, 0.8), 0), cx = (xl + xr) / 2, W = xr - xl;            // skull width above the ears
-  const [zb, zf] = ext(band(0.62, 0.75), 2), D = zf - zb;                                 // back of the head to the forehead
-  const [jl, jr] = ext(band(0.08, 0.2), 0), JW = jr - jl;                                 // jaw width
-  const [, chinZ] = ext(band(0.02, 0.12), 2);
-  const ell = (p, c, r) => { const x = (p[0] - c[0]) / r[0], y = (p[1] - c[1]) / r[1], z = (p[2] - c[2]) / r[2]; return (Math.hypot(x, y, z) - 1) * Math.min(r[0], r[1], r[2]); };
-  const skullC = [cx, ymin + 0.6 * H, zb + 0.5 * D], skullR = [W / 2, 0.42 * H, 0.5 * D];
-  const jawC = [cx, ymin + 0.27 * H, zb + 0.56 * D], jawR = [JW / 2, 0.29 * H, 0.42 * D];
-  const chinC = [cx, ymin + 0.09 * H, chinZ - 0.028], chinR = [0.026, 0.032, 0.026];
-  const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
-  const sdf = (p) => smin(smin(ell(p, skullC, skullR), ell(p, jawC, jawR), 0.04), ell(p, chinC, chinR), 0.035);
-  const C0 = [cx, ymin + 0.5 * H, zb + 0.5 * D];
-  const surfR = (d) => { let lo = 0, hi = 0.4; for (let it = 0; it < 30; it++) { const m = (lo + hi) / 2; (sdf([C0[0] + d[0] * m, C0[1] + d[1] * m, C0[2] + d[2] * m]) < 0 ? (lo = m) : (hi = m)); } return lo; };
+  const selSet = new Set(sel), ix = g.index.array;
+  // A mannequin head built from the head's own measurements: a rounded skull blended into a tapered jaw and chin, with a
+  // smooth face (no eyes, nose, mouth or ears). It is built for the base body and again for every body-shape setting
+  // (female, height, weight and the part sliders), so the head keeps a clean shape whatever the settings are.
+  const shell = (get) => {
+    const core = sel.filter((i) => w[i] > 0.95).map(get);
+    const ext = (pts, k) => { let lo = 1e9, hi = -1e9; for (const q of pts) { lo = Math.min(lo, q[k]); hi = Math.max(hi, q[k]); } return [lo, hi]; };
+    const [ymin, ymax] = ext(core, 1), H = ymax - ymin;
+    const band = (a, b) => core.filter((q) => q[1] > ymin + a * H && q[1] < ymin + b * H);
+    const [xl, xr] = ext(band(0.62, 0.8), 0), cx = (xl + xr) / 2, Wd = xr - xl;
+    const [zb, zf] = ext(band(0.62, 0.75), 2), D = zf - zb;
+    const [jl, jr] = ext(band(0.08, 0.2), 0), JW = jr - jl;
+    const [, chinZ] = ext(band(0.02, 0.12), 2);
+    const ell = (p, c, r) => { const x = (p[0] - c[0]) / r[0], y = (p[1] - c[1]) / r[1], z = (p[2] - c[2]) / r[2]; return (Math.hypot(x, y, z) - 1) * Math.min(r[0], r[1], r[2]); };
+    const skullC = [cx, ymin + 0.6 * H, zb + 0.5 * D], skullR = [Wd / 2, 0.42 * H, 0.5 * D];
+    const jawC = [cx, ymin + 0.27 * H, zb + 0.56 * D], jawR = [JW / 2, 0.29 * H, 0.42 * D];
+    const cr = 0.11 * H, chinC = [cx, ymin + 0.09 * H, chinZ - 0.028 * H / 0.232], chinR = [cr, cr * 1.23, cr];
+    const smin = (a, b, k) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.min(a, b) - h * h * k * 0.25; };
+    const sdf = (p) => smin(smin(ell(p, skullC, skullR), ell(p, jawC, jawR), 0.04), ell(p, chinC, chinR), 0.035);
+    const C0 = [cx, ymin + 0.5 * H, zb + 0.5 * D];
+    const surfR = (d) => { let lo = 0, hi = 0.4; for (let it = 0; it < 26; it++) { const m = (lo + hi) / 2; (sdf([C0[0] + d[0] * m, C0[1] + d[1] * m, C0[2] + d[2] * m]) < 0 ? (lo = m) : (hi = m)); } return lo; };
+    const out = new Map();
+    for (const i of sel) { const q = get(i), d = [q[0] - C0[0], q[1] - C0[1], q[2] - C0[2]], r = Math.hypot(...d) || 1e-6; d[0] /= r; d[1] /= r; d[2] /= r;
+      const R = surfR(d), f = Math.min(1, Math.max(0, (w[i] - 0.35) / 0.55)), rr = r + (R - r) * f; out.set(i, [C0[0] + d[0] * rr, C0[1] + d[1] * rr, C0[2] + d[2] * rr]); }
+    return { out, C0, H, Wd, D, JW };
+  };
+  const baseGet = (i) => [P.getX(i), P.getY(i), P.getZ(i)];
+  const base = shell(baseGet);
   // inner surfaces (mouth, eyelid backs) face the head's centre: leave them out, so only the outer shell shows
-  const orig = new Map(pos), drop = new Set();
+  const C0 = base.C0, drop = new Set();
   for (let t = 0; t < ix.length; t += 3) { const a = wv[ix[t]], b = wv[ix[t + 1]], c2 = wv[ix[t + 2]];
     if (!(selSet.has(a) && selSet.has(b) && selSet.has(c2)) || w[a] < 0.9 || w[b] < 0.9 || w[c2] < 0.9) continue;
-    const A = orig.get(a), B = orig.get(b), Cc = orig.get(c2), u1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], u2 = [Cc[0] - A[0], Cc[1] - A[1], Cc[2] - A[2]];
+    const A = baseGet(a), B = baseGet(b), Cc = baseGet(c2), u1 = [B[0] - A[0], B[1] - A[1], B[2] - A[2]], u2 = [Cc[0] - A[0], Cc[1] - A[1], Cc[2] - A[2]];
     const nrm = [u1[1] * u2[2] - u1[2] * u2[1], u1[2] * u2[0] - u1[0] * u2[2], u1[0] * u2[1] - u1[1] * u2[0]], m = [(A[0] + B[0] + Cc[0]) / 3 - C0[0], (A[1] + B[1] + Cc[1]) / 3 - C0[1], (A[2] + B[2] + Cc[2]) / 3 - C0[2]];
     if (nrm[0] * m[0] + nrm[1] * m[1] + nrm[2] * m[2] < 0) drop.add(t); }
-  for (const i of sel) { const q = pos.get(i), d = [q[0] - C0[0], q[1] - C0[1], q[2] - C0[2]], r = Math.hypot(...d) || 1e-6; d[0] /= r; d[1] /= r; d[2] /= r;
-    const R = surfR(d), f = Math.min(1, Math.max(0, (w[i] - 0.35) / 0.55)), rr = r + (R - r) * f; pos.set(i, [C0[0] + d[0] * rr, C0[1] + d[1] * rr, C0[2] + d[2] * rr]); }
+  // every body-shape setting: its own mannequin head, stored as that setting's change from the base head
+  const M = g.morphAttributes.position || [];
+  const members = new Map(); for (let i = 0; i < n; i++) if (selSet.has(wv[i])) (members.get(wv[i]) || members.set(wv[i], []).get(wv[i])).push(i);
+  let reshaped = 0;
+  for (const att of M) {
+    let moves = false; for (const i of sel) if (Math.abs(att.getX(i)) + Math.abs(att.getY(i)) + Math.abs(att.getZ(i)) > 1e-5) { moves = true; break; }
+    if (!moves) continue;
+    const sh = shell((i) => [P.getX(i) + att.getX(i), P.getY(i) + att.getY(i), P.getZ(i) + att.getZ(i)]).out;
+    for (const i of sel) { const q = sh.get(i), b0 = base.out.get(i); for (const k of members.get(i)) att.setXYZ(k, q[0] - b0[0], q[1] - b0[1], q[2] - b0[2]); }
+    att.needsUpdate = true; reshaped++;
+  }
+  for (const i of sel) { const q = base.out.get(i); for (const k of members.get(i)) P.setXYZ(k, q[0], q[1], q[2]); }
   if (drop.size) { const keep = []; for (let t = 0; t < ix.length; t += 3) if (!drop.has(t)) keep.push(ix[t], ix[t + 1], ix[t + 2]); g.setIndex(keep); }
-  const inside = { size: drop.size };
-  window.dwFaceFit = { H: +H.toFixed(3), W: +W.toFixed(3), D: +D.toFixed(3), JW: +JW.toFixed(3), inside: inside.size };
-  for (let i = 0; i < n; i++) { const q = pos.get(wv[i]); if (w[wv[i]] > 0.05) P.setXYZ(i, q[0], q[1], q[2]); }
   P.needsUpdate = true; g.computeVertexNormals(); window.dwFace = sel.length;
+  window.dwFaceFit = { H: +base.H.toFixed(3), W: +base.Wd.toFixed(3), D: +base.D.toFixed(3), JW: +base.JW.toFixed(3), inside: drop.size, reshaped };
 }
 function buildHair() {
   if (hairMesh || !morphMesh || !morphMesh.isSkinnedMesh) return;
