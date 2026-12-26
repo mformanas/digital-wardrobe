@@ -743,7 +743,10 @@ async function nedoOn(m, it) {
     if (it.slot === 'bottom') {   // where the tee hangs over the jeans, draw the jeans' top a little in, so the tee always covers it
       const top = drapes.find((d) => d.mesh !== mesh && d.mesh.visible && d.mesh.userData.slot === 'top');
       if (top) {
-        const T = top.mesh.geometry.attributes.position; let hem = 1e9; for (let i = 0; i < T.count; i += 3) hem = Math.min(hem, T.getY(i));
+        const T = top.mesh.geometry.attributes.position; let hem = 1e9;
+        let cx0 = 0, cz0 = 0; for (const q of neck) { skinnedWorld(q, sv); cx0 += sv.x; cz0 += sv.z; } cx0 /= neck.length; cz0 /= neck.length;
+        // the top's hem at the front and back centre only: long sleeves hang lower than the hem (hands on hips) and must not count
+        for (let i = 0; i < T.count; i += 3) if (Math.abs(T.getX(i) - cx0) < 0.1) hem = Math.min(hem, T.getY(i));
         let cx = 0, cz = 0; for (const a of neck) { skinnedWorld(a, sv); cx += sv.x; cz += sv.z; } cx /= neck.length; cz /= neck.length;
         for (let i = 0; i < P.count; i++) { const y = P.getY(i), t = Math.min(1, Math.max(0, (y - hem - 0.004) / 0.025)); if (!t) continue;
           const dx = P.getX(i) - cx, dz = P.getZ(i) - cz, r = Math.hypot(dx, dz) || 1, k = Math.max(0, 1 - 0.013 * t * t * (3 - 2 * t) / r);
