@@ -10,7 +10,7 @@ import { Drape } from './vendor/three-drape.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const V = '20261227o';
+const V = '20261227p';
 const bust = (u) => u + (u.includes('?') ? '&' : '?') + 'v=' + V;
 const STATUS = { ready: 'In 3D', draft: 'Draft 3D', soon: '3D coming' };
 
@@ -345,7 +345,25 @@ async function attachSim(root, it, v1root) {
 // The tee is a NeDO cloth: its rest shape is the drape made with the arms down, it starts where the skinned tee is,
 // its neckline and the shoulder seams next to it ride on the body, and the rest hangs and moves on its own.
 // The adjustable body (posed, with its sliders) is the surface NeDO keeps it outside of; the hands get extra room.
-let drapeEngine = null, drapeHand = null;
+let drapeEngine = null, drapeHand = null, drapeTorso = null, drapeHandsOff = false;
+// When a hand rests on the body (hands on hips), the hand stops being a collider: the cloth lies on the hip under it, and the hand sits on top.
+function handsResting() {
+  const v = new THREE.Vector3(), nb = morphMesh.geometry.attributes.position.count, hs = [], ts = [];
+  morphMesh.updateMatrixWorld(true);
+  for (let i = 0; i < nb; i++) {
+    if (drapeHand[i] && i % 3 === 0) { morphMesh.getVertexPosition(i, v); morphMesh.localToWorld(v); hs.push(v.x, v.y, v.z); }
+    else if (drapeTorso[i] && i % 2 === 0) { morphMesh.getVertexPosition(i, v); morphMesh.localToWorld(v); ts.push(v.x, v.y, v.z); }
+  }
+  let best = 1e9;
+  for (let a = 0; a < hs.length; a += 3) for (let b = 0; b < ts.length; b += 3) {
+    const d = (hs[a] - ts[b]) ** 2 + (hs[a + 1] - ts[b + 1]) ** 2 + (hs[a + 2] - ts[b + 2]) ** 2; if (d < best) best = d;
+  }
+  return Math.sqrt(best) < 0.02;
+}
+function updateHandsOff(drape) {
+  const off = handsResting(); window.dwHandsOff = off;
+  if (off !== drapeHandsOff) { drapeHandsOff = off; drape.bodySignature = ''; }
+}
 // Cloth that starts inside a hand resting on the body is moved under it, onto the body, so NeDO keeps it there.
 function tuckUnderHands(pos) {
   const P = morphMesh.geometry.attributes.position, nb = P.count, v = new THREE.Vector3();
@@ -381,7 +399,11 @@ async function nedoOn(m, it) {
     const rig = rigs[data.rigMorph].value, handBone = rig.r.bones.map((b) => /wrist|finger|metacarpal/.test(b));
     const hand = new Float32Array(nb);
     for (let i = 0; i < nb; i++) { let w = 0; for (let k = 0; k < 4; k++) if (handBone[si.getComponent(i, k)]) w += sw.getComponent(i, k); hand[i] = w > 0.5 ? 0.012 : 0; }
-    const body = drape.addMesh(morphMesh, { margin: 0.006 }); body.vertexMargin = hand; drapeHand = hand;
+    const torsoBone = rig.r.bones.map((b) => /^(root|pelvis|spine|upperleg01)/.test(b)), torso = new Uint8Array(nb);
+    for (let i = 0; i < nb; i++) { let w = 0; for (let k = 0; k < 4; k++) if (torsoBone[si.getComponent(i, k)]) w += sw.getComponent(i, k); torso[i] = w > 0.5 ? 1 : 0; }
+    drapeTorso = torso;
+    const body = drape.addMesh(morphMesh, { margin: 0.006, triangles: (a, b, c) => !(drapeHandsOff && (drapeHand[a] || drapeHand[b] || drapeHand[c])) });
+    body.vertexMargin = hand; drapeHand = hand;
     return drape;
   });
   const drape = await drapeEngine;
@@ -403,6 +425,7 @@ async function nedoOn(m, it) {
     if (!near && cp) for (let j = 0; j < cp.count; j += 2) { const dx = bp.getX(i) - cp.getX(j), dy = bp.getY(i) - cp.getY(j), dz = bp.getZ(i) - cp.getZ(j); if (dx * dx + dy * dy + dz * dz < 0.015 * 0.015) { near = true; break; } }
     if (near) pins.push(i);
   }
+  updateHandsOff(drape);
   const geo = sk.geometry.clone(); geo.morphAttributes = {}; geo.deleteAttribute('skinIndex'); geo.deleteAttribute('skinWeight');
   geo.setAttribute('position', new THREE.BufferAttribute(Float32Array.from(rest), 3));
   const mesh = new THREE.Mesh(geo, sk.material); mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.name = it.id + '-cloth';
@@ -423,6 +446,7 @@ async function nedoOn(m, it) {
         tuckUnderHands(st);
         const w = new Float32Array(cloth.initial.length);
         for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) w[3 * cloth.vertexMap[i] + c] = st[3 * i + c];
+        updateHandsOff(drape);
         cloth.initial = w; cloth.solverStart = cloth.compact(w); cloth.reset(); drape.placeColliders();
         mesh.visible = true; sk.visible = false;
       }
