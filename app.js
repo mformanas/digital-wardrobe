@@ -501,7 +501,7 @@ async function nedoOn(m, it) {
     const torsoBone = rig.r.bones.map((b) => /^(root|pelvis|spine|upperleg01)/.test(b)), torso = new Uint8Array(nb);
     for (let i = 0; i < nb; i++) { let w = 0; for (let k = 0; k < 4; k++) if (torsoBone[si.getComponent(i, k)]) w += sw.getComponent(i, k); torso[i] = w > 0.5 ? 1 : 0; }
     drapeTorso = torso;
-    const body = drape.addMesh(morphMesh, { margin: 0.006, triangles: (a, b, c) => !(drapeHandsOff && (drapeHand[a] || drapeHand[b] || drapeHand[c])) });
+    const body = drape.addMesh(morphMesh, { margin: 0.01, triangles: (a, b, c) => !(drapeHandsOff && (drapeHand[a] || drapeHand[b] || drapeHand[c])) });
     body.vertexMargin = hand; drapeHand = hand;
     drape.addPlane(new THREE.Vector3(0, 1, 0), -0.015);   // just under the platform top: hems rest there (a plane above the starting hem would throw the cloth)
     return drape;
