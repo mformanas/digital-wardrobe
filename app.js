@@ -823,7 +823,7 @@ function placeHair() {
   for (const n of N.values()) n.normalize();
   const out = hairMesh.geometry.attributes.position, arr = out.array; let o = 0;
   // shell over the scalp
-  for (const i of scalp) { const p = P.get(i), n = N.get(i), th = 0.003 + 0.007 * tt.get(i); arr[o++] = p.x + n.x * th; arr[o++] = p.y + n.y * th; arr[o++] = p.z + n.z * th; }
+  for (const i of scalp) { const p = P.get(i), n = N.get(i), th = 0.004 + 0.011 * tt.get(i); arr[o++] = p.x + n.x * th; arr[o++] = p.y + n.y * th; arr[o++] = p.z + n.z * th; }
   // curls
   const c = new THREE.Vector3(), nn = new THREE.Vector3(), q = new THREE.Quaternion(), up = new THREE.Vector3(0, 0, 1), loc = new THREE.Vector3();
   for (const cu of curls) {
@@ -832,7 +832,7 @@ function placeHair() {
     c.addScaledVector(nn, cu.off); if (cu.drop) c.y -= cu.drop;
     q.setFromUnitVectors(up, nn).multiply(cu.spin);
     for (let m = 0; m < base.length; m += 3) {
-      loc.set(base[m] * cu.r * cu.jit[m / 3], base[m + 1] * cu.r * cu.jit[m / 3], base[m + 2] * cu.r * 0.62 * cu.jit[m / 3]).applyQuaternion(q);
+      loc.set(base[m] * cu.r * 1.7 * cu.jit[m / 3], base[m + 1] * cu.r * cu.jit[m / 3], base[m + 2] * cu.r * 0.5 * cu.jit[m / 3]).applyQuaternion(q);
       arr[o++] = c.x + loc.x; arr[o++] = c.y + loc.y; arr[o++] = c.z + loc.z;
     }
   }
@@ -848,7 +848,7 @@ function buildHair() {
   let ymax = -1e9, cx = 0, cz = 0; for (const i of head) { morphedPos(g, inf, i, v); ymax = Math.max(ymax, v.y); cx += v.x; cz += v.z; } cx /= head.length; cz /= head.length;
   const inHead = new Set(head), scalpSet = new Set(), tt = new Map(), front = new Map();
   for (const i of head) { morphedPos(g, inf, i, v); const dx = v.x - cx, dz = v.z - cz, r = Math.hypot(dx, dz) || 1, f = (dz / r + 1) / 2;
-    const cut = ymax - (0.165 - 0.095 * f) + 0.012 * Math.sin(Math.atan2(dx, dz) * 7);   // hairline: high at the forehead, low at the nape, a little uneven
+    const cut = ymax - (0.15 - 0.092 * f) + 0.006 * Math.sin(Math.atan2(dx, dz) * 7);   // hairline: high at the forehead, low at the nape, a little uneven
     if (v.y > cut) { scalpSet.add(i); tt.set(i, Math.min(1, (v.y - cut) / 0.035)); front.set(i, f); } }
   const ix = g.index.array, faces = [];
   for (let t = 0; t < ix.length; t += 3) if (scalpSet.has(ix[t]) && scalpSet.has(ix[t + 1]) && scalpSet.has(ix[t + 2])) faces.push([ix[t], ix[t + 1], ix[t + 2]]);
@@ -861,27 +861,27 @@ function buildHair() {
   // IcosahedronGeometry is non-indexed: weld it so curls are smooth
   const keyOf = (m) => `${base[m].toFixed(4)},${base[m + 1].toFixed(4)},${base[m + 2].toFixed(4)}`, uniq = new Map(), ub = [], ui = [];
   for (let m = 0; m < base.length; m += 3) { const kk = keyOf(m); if (!uniq.has(kk)) { uniq.set(kk, ub.length / 3); ub.push(base[m], base[m + 1], base[m + 2]); } ui.push(uniq.get(kk)); }
-  const NC = 2600, curls = [];
+  const NC = 4200, curls = [];
   for (let c = 0; c < NC; c++) {
     const x = rnd() * tot; let lo = 0, hi = cum.length - 1; while (lo < hi) { const md = (lo + hi) >> 1; if (cum[md] < x) lo = md + 1; else hi = md; }
     let b1 = rnd(), b2 = rnd(); if (b1 + b2 > 1) { b1 = 1 - b1; b2 = 1 - b2; }
     const [i, j, k] = faces[lo], t = tt.get(i) * (1 - b1 - b2) + tt.get(j) * b1 + tt.get(k) * b2, f = front.get(i);
     morphedPos(g, inf, i, v); const top = Math.min(1, Math.max(0, (v.y - (ymax - 0.08)) / 0.08));
-    const r = (0.006 + 0.006 * rnd()) * (0.55 + 0.45 * t) * (1 + 0.35 * top);
-    const fringe = f > 0.82 && t < 0.35 && rnd() < 0.35;
-    curls.push({ f: lo, b: [1 - b1 - b2, b1, b2], r, off: 0.002 + (0.006 + 0.012 * top) * t + 0.004 * rnd(), drop: fringe ? 0.008 + 0.012 * rnd() : 0,
+    const r = (0.0045 + 0.0045 * rnd()) * (0.5 + 0.5 * t) * (1 + 0.3 * top);
+    const fringe = f > 0.85 && t < 0.3 && rnd() < 0.12;
+    curls.push({ f: lo, b: [1 - b1 - b2, b1, b2], r, off: 0.004 + (0.008 + 0.014 * top) * t + 0.004 * rnd(), drop: fringe ? 0.004 + 0.006 * rnd() : 0,
       spin: new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 0, 1), rnd() * 6.283).multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), (rnd() - 0.5) * 0.8)),
       jit: ub.map((_, m) => 0.8 + 0.45 * rnd()).filter((_, m) => m % 3 === 0) });
   }
   const nv = scalp.length + NC * (ub.length / 3), pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3), idx = [];
   for (const [i, j, k] of faces) idx.push(sIdx.get(i), sIdx.get(j), sIdx.get(k));
-  for (let k = 0; k < scalp.length; k++) col.set([0.55, 0.55, 0.55], k * 3);
+  for (let k = 0; k < scalp.length; k++) col.set([0.45, 0.45, 0.45], k * 3);
   let vo = scalp.length;
   for (let c = 0; c < NC; c++) { const sh = 0.7 + 0.5 * rnd(); for (let m = 0; m < ub.length / 3; m++) col.set([sh, sh * 0.97, sh * 0.95], (vo + m) * 3); for (const u of ui) idx.push(vo + u); vo += ub.length / 3; }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.BufferAttribute(pos, 3)); geo.setAttribute('color', new THREE.BufferAttribute(col, 3)); geo.setIndex(idx);
   const si = new Uint16Array(nv * 4), sw = new Float32Array(nv * 4); for (let k = 0; k < nv; k++) { si[k * 4] = headIdx; sw[k * 4] = 1; }
   geo.setAttribute('skinIndex', new THREE.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new THREE.Float32BufferAttribute(sw, 4));
-  const mat = new THREE.MeshStandardMaterial({ color: 0x1b1512, roughness: 0.48, metalness: 0, vertexColors: true });
+  const mat = new THREE.MeshStandardMaterial({ color: 0x15110f, roughness: 0.82, metalness: 0, vertexColors: true });
   hairMesh = new THREE.SkinnedMesh(geo, mat); hairMesh.name = 'hair'; hairMesh.castShadow = true; hairMesh.frustumCulled = false;
   hairMesh.position.copy(morphMesh.position); hairMesh.quaternion.copy(morphMesh.quaternion); hairMesh.scale.copy(morphMesh.scale);
   hairMesh.bind(rig.skeleton, new THREE.Matrix4()); morphMesh.parent.add(hairMesh);
