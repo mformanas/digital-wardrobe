@@ -487,7 +487,7 @@ function smoothNeckSkin(rig, meshes, center, radius = 0.022, iters = 8) {
 async function nedoOn(m, it) {
   if (m.userData.drape) { const d = m.userData.drape; if (!drapes.includes(d)) { d.on(); drapes.push(d); } return; }
   if (!drapeEngine) drapeEngine = Drape.create({ weights: new URL('vendor/nedo-48.bin', location.href),
-    params: { dt: 1 / 180, iterations: 5, damping: 0.9, velocitySmoothing: 0.045, selfContact: false, contactRadius: 0.004 } }).then(async (drape) => {
+    params: { dt: 1 / 480, iterations: 5, damping: 0.9, velocitySmoothing: 0.045, selfContact: false, contactRadius: 0.004 } }).then(async (drape) => {
     // the body: every vertex of the posed, adjusted body; hands and fingers get extra margin so they act as mittens
     const g = morphMesh.geometry, si = g.attributes.skinIndex, sw = g.attributes.skinWeight, nb = g.attributes.position.count;
     const rig = rigs[data.rigMorph].value, handBone = rig.r.bones.map((b) => /wrist|finger|metacarpal/.test(b));
